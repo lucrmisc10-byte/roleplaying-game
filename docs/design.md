@@ -35,7 +35,7 @@ Setup makes a **World** call, then the Writer turns its opening events into the 
 | Referee | character sheet, PC condition and items, place, who is present and how they look, last 4 turns as shown, earlier attempts, input | thoughts, facts, NPC minds, thread | 800 |
 | GM | full state, last 12 turns as shown, due steps, input, rolled band, `READING` or `lean` | thoughts, unrolled bands | 2000 |
 | Writer | style, place, public looks, last 4 turns, input, rolled band label, events | thoughts, facts, NPC minds, roll kind, reading tier, lean | 1200 |
-| Checker | the player's exact input and whether it was Say or Do, the PC's name, the open roll's label, numbered sentences marked narrator, body or speech | thoughts, facts, NPC minds, thread, place, style, earlier turns, any sign that a secret roll was made | 600 |
+| Checker | the player's exact input and whether it was Say or Do, the PC's name and look, the characters' names, the open roll's label, numbered sentences marked narrator, body or speech | thoughts, facts, NPC minds, thread, place, style, earlier turns, any sign that a secret roll was made | 600 |
 
 A normal turn is four calls. The Checker adds about 1,200 tokens read and under 100 written, roughly a tenth more per turn, and a few seconds. A flagged sentence costs two more calls: one rewrite and one more check.
 
