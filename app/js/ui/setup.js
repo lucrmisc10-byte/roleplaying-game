@@ -1,13 +1,18 @@
 // Setup, one step per screen, and the key and model screens that Menu also uses.
 import { DEMO_SETUP } from '../demo.js';
-import { TEMPLATES } from '../templates.js';
+import { CHARACTERS, WORLDS } from '../templates.js';
 import { button, field, h, uid } from './dom.js';
 import { storiesList } from './menu.js';
 import { ERRORS, priceText } from './words.js';
 
 const BLANK = { name: '', body: '', skills: '', habits: '', past: '', world: '', style: '', keepOut: '' };
 const FIELDS = Object.keys(BLANK);
-const textOf = (from) => Object.fromEntries(FIELDS.map((k) => [k, from[k] ?? '']));
+const textOf = (from, fields = FIELDS) => Object.fromEntries(fields.map((k) => [k, from[k] ?? '']));
+/** The two things that can be ready-made, each on its own. */
+const PARTS = {
+  world: { fields: ['world', 'style', 'keepOut'], list: WORLDS },
+  person: { fields: ['name', 'body', 'skills', 'habits', 'past'], list: CHARACTERS },
+};
 const area = (rows, value) => h('textarea', { rows, value });
 
 /** Ask for a key and check it. `done` is called once OpenRouter has accepted it. */
@@ -82,8 +87,10 @@ export function modelForm(app, current, done) {
 export function createSetup(app, { message } = {}) {
   const saved = app.store.setup() || {};
   const draft = { ...BLANK, ...(app.demo && DEMO_SETUP), ...saved };
-  const steps = app.demo ? ['character', 'past', 'style'] : ['key', 'model', 'story', 'character', 'past', 'style'];
-  let step = app.demo ? 'character' : !app.hasKey ? 'key' : !draft.model ? 'model' : 'story';
+  const steps = app.demo ? ['character', 'past', 'style'] : ['key', 'model', 'world', 'person', 'character', 'past', 'style'];
+  let step = app.demo ? 'character' : !app.hasKey ? 'key' : !draft.model ? 'model' : 'world';
+  // Drafts from when a start was a world and a character in one.
+  if (draft.pick) { draft.picks = { world: draft.pick, person: draft.pick }; draft.kept = { world: draft.kept, person: draft.kept }; delete draft.pick; }
   let warned = false;
   const warning = h('p', { class: 'status', role: 'status' });
 
@@ -101,21 +108,41 @@ export function createSetup(app, { message } = {}) {
   const go = (s) => { step = s; keep(); draw(); };
   const next = () => go(steps[steps.indexOf(step) + 1]);
 
-  // Which start is being written: 'own' or a template's id. The text of the others waits in `kept`, so switching loses nothing.
-  const picked = () => draft.pick || 'own';
-  const original = (id) => textOf(TEMPLATES.find((t) => t.id === id)?.setup || BLANK);
-  const textFor = (id) => (id === picked() ? textOf(draft) : draft.kept?.[id] || original(id));
-  const changed = (id) => FIELDS.some((k) => textFor(id)[k] !== original(id)[k]);
-  const pick = (id) => {
-    const text = textFor(id);
-    draft.kept = { ...draft.kept, [picked()]: textOf(draft) };
-    Object.assign(draft, text, { pick: id });
+  // What is being written for each part: 'own' or a ready-made id. The text of the others waits in `kept`, so switching loses nothing.
+  const picked = (part) => draft.picks?.[part] || 'own';
+  const readyMade = (part) => PARTS[part].list.find((t) => t.id === picked(part));
+  const original = (part, id) => textOf(PARTS[part].list.find((t) => t.id === id)?.text || BLANK, PARTS[part].fields);
+  const textFor = (part, id) => textOf((id === picked(part) ? draft : draft.kept?.[part]?.[id]) || original(part, id), PARTS[part].fields);
+  const changed = (part, id) => PARTS[part].fields.some((k) => textFor(part, id)[k] !== original(part, id)[k]);
+  const pick = (part, id) => {
+    const text = textFor(part, id);
+    const now = textOf(draft, PARTS[part].fields);
+    draft.kept = { ...draft.kept, [part]: { ...draft.kept?.[part], [picked(part)]: now } };
+    draft.picks = { ...draft.picks, [part]: id };
+    Object.assign(draft, text);
     next();
   };
-  const putBack = (id) => {
-    if (id === picked()) Object.assign(draft, original(id));
-    if (draft.kept) delete draft.kept[id];
-    go('story');
+  const putBack = (part, id) => {
+    if (id === picked(part)) Object.assign(draft, original(part, id));
+    if (draft.kept?.[part]) delete draft.kept[part][id];
+    go(part);
+  };
+  /** The choices for one part: the player's own first, then the ready-made ones. */
+  const choices = (part, blank) => {
+    const card = (id, title, about) => h('li', {},
+      button([h('span', { class: 'start-title' }, title), h('span', { class: 'hint' }, about)], () => pick(part, id), 'model', { 'aria-pressed': String(draft.picks?.[part] === id) }),
+      id !== 'own' && changed(part, id) && h('p', { class: 'changed' }, 'You have changed this one. ', button('Put the original back', () => putBack(part, id))));
+    const written = changed(part, 'own');
+    const mine = part === 'person' && textFor(part, 'own').name.trim();
+    return h('ul', { class: 'models' },
+      card('own', written ? 'Carry on with your own' : 'Write your own', written ? mine || 'What you wrote is still here.' : blank),
+      ...PARTS[part].list.map((t) => card(t.id, t.title, t.about)));
+  };
+  /** A ready-made character in another world still has a past from their own. */
+  const elsewhere = () => {
+    const who = readyMade('person');
+    if (!who || who.id === picked('world') || draft.past !== who.text.past) return null;
+    return h('p', { class: 'status' }, `The past written for ${who.title} is set in the world of ${WORLDS.find((w) => w.id === who.id).title}. Change it under Next if it doesn't fit your world.`);
   };
 
   const start = () => {
@@ -133,20 +160,13 @@ export function createSetup(app, { message } = {}) {
   };
 
   const screens = {
-    key: () => ['Your key', keyForm(app, () => go(draft.model ? 'story' : 'model')),
+    key: () => ['Your key', keyForm(app, () => go(draft.model ? 'world' : 'model')),
       h('p', { class: 'aside' }, h('a', { href: '?demo' }, 'Try it without a key'), ' in a short scripted demo.')],
     model: () => ['Choose a model', modelForm(app, draft.model, (m) => { draft.model = m; next(); })],
-    story: () => {
-      const card = (id, title, about) => h('li', {},
-        button([h('span', { class: 'start-title' }, title), h('span', { class: 'hint' }, about)], () => pick(id), 'model'),
-        id !== 'own' && changed(id) && h('p', { class: 'changed' }, 'You have changed this one. ', button('Put the original back', () => putBack(id))));
-      const mine = textFor('own').name.trim();
-      return ['Choose a story',
-        h('ul', { class: 'models' },
-          card('own', changed('own') ? 'Carry on with your own' : 'Write your own', changed('own') ? mine || 'What you wrote is still here.' : 'Your own character and world, from nothing.'),
-          ...TEMPLATES.map((t) => card(t.id, t.title, t.about))),
-        h('p', { class: 'hint' }, 'You can change everything before you begin. The last three are fan-made. The people who own those worlds have nothing to do with this game.')];
-    },
+    world: () => ['Choose a world', choices('world', 'Your own place, time and rules.'),
+      h('p', { class: 'hint' }, 'You pick your character next, and can change everything before you begin. The ready-made worlds are fan-made. The people who own them have nothing to do with this game.')],
+    person: () => ['Choose a character', choices('person', 'Someone of your own.'),
+      h('p', { class: 'hint' }, 'Any character can go into any world.')],
     character: () => {
       const name = bind(h('input', { type: 'text', autocomplete: 'off', maxlength: null }), 'name');
       const problem = h('p', { class: 'status', role: 'status' });
@@ -155,6 +175,7 @@ export function createSetup(app, { message } = {}) {
         else { problem.textContent = 'Your character needs a name.'; name.focus(); }
       };
       return ['Your character',
+        elsewhere(),
         field('Name', name),
         field('Body', bind(area(3), 'body'), 'Age, size, strength, injuries. This changes your chances.'),
         field('Skills', bind(area(3), 'skills'), 'What they are good at, and what they are not.'),

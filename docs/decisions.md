@@ -6,7 +6,7 @@ Format: date, decision, the reason, and what was rejected.
 
 ## 2026-12-30: Ready-made stories
 
-The game offers prefab starts with a character and a world: one in Skyrim, one in *The Lord of the Rings*, one in *Harry Potter*.
+The game offers prefab worlds and prefab characters: Skyrim, *The Lord of the Rings* and *Harry Potter*, each with one character. The player picks a world and a character separately, so a prefab world works with their own character and the other way round. Rejected: starts that tie the two together.
 
 *The build team's choices, open to change: the player characters are new people, famous characters stay offstage unless the player brings them in, and everything can be edited before the story begins.*
 

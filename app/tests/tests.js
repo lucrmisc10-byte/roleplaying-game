@@ -8,7 +8,7 @@ import { conform, parseReply } from '../js/reply.js';
 import { PROMPTS, SCHEMAS } from '../js/prompts.js';
 import { applyWorld, assemble, asText, cheatText, checkCheat, checkGm, checkReferee, checkWorld, minutes, newStory, playerWords } from '../js/state.js';
 import { createStore } from '../js/storage.js';
-import { TEMPLATES } from '../js/templates.js';
+import { CHARACTERS, WORLDS } from '../js/templates.js';
 import { createApp } from '../js/ui/app.js';
 import { countText, priceText, waiting } from '../js/ui/words.js';
 
@@ -344,76 +344,111 @@ group('Ready-made stories', () => {
       done: () => { app.close(); root.remove(); },
     };
   };
-  test('each one is complete, short enough, and has its own id', () => {
-    eq(TEMPLATES.map((t) => t.id), ['skyrim', 'lotr', 'potter']);
-    for (const t of TEMPLATES) {
-      eq(Object.keys(t.setup).sort(), Object.keys(DEMO_SETUP).sort(), t.id);
-      ok(Object.values(t.setup).every((v) => v.trim()), `${t.id} has an empty field`);
-      ok(Object.values(t.setup).join('').length < 6000, `${t.id} is too long`);
+  const all = [...WORLDS, ...CHARACTERS];
+  test('each world has its own character, and nothing is empty or too long', () => {
+    eq(WORLDS.map((t) => t.id), ['skyrim', 'lotr', 'potter']);
+    eq(CHARACTERS.map((t) => t.id), WORLDS.map((t) => t.id));
+    for (const [i, w] of WORLDS.entries()) {
+      const both = { ...w.text, ...CHARACTERS[i].text };
+      eq(Object.keys(both).sort(), Object.keys(DEMO_SETUP).sort(), w.id);
+      eq(Object.keys(w.text).length + Object.keys(CHARACTERS[i].text).length, 8, 'a field is in both');
+      ok(Object.values(both).every((v) => v.trim()), `${w.id} has an empty field`);
+      ok(Object.values(both).join('').length < 6000, `${w.id} is too long`);
     }
+  });
+  test("a world doesn't mention the ready-made character", () => {
+    for (const w of WORLDS) for (const p of CHARACTERS) for (const n of p.title.split(' ')) ok(!Object.values(w.text).join(' ').includes(n), `${w.id}: ${n}`);
   });
   test("they say nothing of what the PC thinks, feels or wants, and don't promise a liar", () => {
-    for (const { id, setup } of TEMPLATES) {
-      const text = [setup.body, setup.skills, setup.habits, setup.past].join(' ');
-      ok(!/\b(?:feels?|wants to|hopes?|fears?|loves?|hates?|believes?|thinks?|worr(?:y|ies|ied)|misses)\b/i.test(text), id);
-      ok(!/\b(?:lying|liar|lies to)\b/i.test(Object.values(setup).join(' ')), id);
-    }
+    for (const { id, text } of CHARACTERS) ok(!/\b(?:feels?|wants to|hopes?|fears?|loves?|hates?|believes?|thinks?|worr(?:y|ies|ied)|misses)\b/i.test(Object.values(text).join(' ')), id);
+    for (const { id, text } of all) ok(!/\b(?:lying|liar|lies to)\b/i.test(Object.values(text).join(' ')), id);
   });
   test('the PC rule knows their names', () => {
-    for (const { setup } of TEMPLATES) {
-      const first = setup.name.split(' ')[0];
-      for (const n of [setup.name, first]) ok(bluntProblem(`${n} nods and agrees.`, { pcName: setup.name, npcNames: ['Mara Fenn'] }), n);
-      eq(bluntProblem('Mara Fenn nods.', { pcName: setup.name, npcNames: ['Mara Fenn'] }), null);
+    for (const { text: { name } } of CHARACTERS) {
+      for (const n of [name, name.split(' ')[0]]) ok(bluntProblem(`${n} nods and agrees.`, { pcName: name, npcNames: ['Mara Fenn'] }), n);
+      eq(bluntProblem('Mara Fenn nods.', { pcName: name, npcNames: ['Mara Fenn'] }), null);
     }
   });
-  test('one tap fills in everything, and the story begins with exactly that', async () => {
-    for (const t of TEMPLATES) {
-      const g = open();
-      g.tap(t.title);
-      eq(g.name(), t.setup.name);
-      g.tap('Start now');
-      eq(g.app.play.engine.story.setup, t.setup);
-      eq(g.app.play.engine.story.model.id, 'a/b');
-      await until(() => !g.app.play.engine.busy);
-      const sent = JSON.stringify(g.net.log.map((x) => x.body));
-      ok(sent.includes(t.setup.name), 'the character was not sent');
-      ok(!sent.includes('kept'), 'another draft was sent');
-      g.done();
+  test('any character goes into any world, and the story begins with exactly that', async () => {
+    for (const w of WORLDS) {
+      for (const p of CHARACTERS) {
+        const g = open();
+        g.tap(w.title);
+        g.tap(p.title);
+        eq(g.name(), p.text.name);
+        eq(g.root.textContent.includes('is set in the world of'), w.id !== p.id, `${p.id} in ${w.id}`);
+        g.tap('Start now');
+        eq(g.app.play.engine.story.setup, { ...g.app.play.engine.story.setup, ...w.text, ...p.text });
+        await until(() => !g.app.play.engine.busy);
+        const sent = JSON.stringify(g.net.log.map((x) => x.body));
+        ok(sent.includes(p.text.name), 'the character was not sent');
+        ok(!sent.includes('kept'), 'another draft was sent');
+        g.done();
+      }
     }
   });
-  test("looking at a ready-made one never loses the player's own text, even after a reload", () => {
+  test("a ready-made world with the player's own character, and the other way round", async () => {
+    let g = open();
+    g.tap('Skyrim');
+    g.tap('Write your own');
+    eq(g.name(), '');
+    g.rename('Zoe Quill');
+    g.tap('Start now');
+    eq(g.app.play.engine.story.setup, { name: 'Zoe Quill', body: '', skills: '', habits: '', past: '', ...WORLDS[0].text });
+    await until(() => !g.app.play.engine.busy);
+    g.done();
+    g = open();
+    g.tap('Write your own');
+    g.tap('Corby Marlbank');
+    g.tap('Start now');
+    eq(g.app.play.engine.story.setup, { ...CHARACTERS[1].text, world: '', style: '', keepOut: '' });
+    await until(() => !g.app.play.engine.busy);
+    g.done();
+  });
+  test("looking at ready-made ones never loses the player's own text, even after a reload", () => {
     let g = open();
     g.tap('Write your own');
+    g.tap('Write your own');
     g.rename('Zoe Quill');
-    g.tap('Back');
+    g.tap('Next');
+    const area = g.root.querySelectorAll('textarea')[1];
+    area.value = 'A town on stilts.';
+    area.dispatchEvent(new Event('input'));
+    g.tap('Back'); g.tap('Back'); g.tap('Back');
     g.tap('Skyrim');
+    ok(g.root.textContent.includes('Zoe Quill'), 'changing the world touched the character');
+    g.tap('Ragna');
     g.rename('Hilde');
     g.done();
     g = open(g.storage);
-    ok(g.root.textContent.includes('Zoe Quill'));
-    g.tap('Harry Potter');
-    eq(g.name(), 'Callum Thwaite');
-    g.tap('Back');
+    g.tap('Carry on with your own');
+    ok(g.find('Carry on with your own').textContent.includes('Zoe Quill'));
     g.tap('Carry on with your own');
     eq(g.name(), 'Zoe Quill');
-    g.tap('Back');
-    g.tap('Skyrim');
+    g.tap('Next');
+    eq(g.root.querySelectorAll('textarea')[1].value, 'A town on stilts.');
+    g.tap('Back'); g.tap('Back');
+    g.tap('Ragna');
     eq(g.name(), 'Hilde');
     g.tap('Back');
     g.tap('Put the original back');
     ok(!g.find('Put the original back'));
-    g.tap('Skyrim');
+    g.tap('Ragna');
     eq(g.name(), 'Ragna Cold-Oar');
-    g.tap('Back');
-    g.tap('Carry on with your own');
-    eq(g.name(), 'Zoe Quill');
     g.done();
   });
   test("an older half-written setup is still there, as the player's own", () => {
     const storage = fakeStorage();
     createStore(storage, 'rpg.').saveSetup({ ...DEMO_SETUP, name: 'Old Draft', model: MODEL });
-    const g = open(storage);
+    let g = open(storage);
+    g.tap('Carry on with your own');
     ok(g.root.textContent.includes('Old Draft'));
+    g.done();
+    // From when a start was a world and a character in one.
+    const both = fakeStorage();
+    createStore(both, 'rpg.').saveSetup({ ...WORLDS[0].text, ...CHARACTERS[0].text, model: MODEL, pick: 'skyrim', kept: { own: { ...DEMO_SETUP, name: 'Old Draft' } } });
+    g = open(both);
+    g.tap('Carry on with your own');
     g.tap('Carry on with your own');
     eq(g.name(), 'Old Draft');
     g.done();
@@ -732,6 +767,7 @@ group('Thoughts, secrets and the key', () => {
     look();
     tap('A');
     tap('Use this model');
+    tap('Write your own');
     tap('Write your own');
     const name = root.querySelector('input[type=text]');
     name.value = 'Ilse Roke';
