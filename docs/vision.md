@@ -10,6 +10,25 @@ This file separates what the owner has decided from what is only assumed. Change
 
 **Everything the player character (PC) thinks or says comes from the player. The LLM never writes it.** No invented dialogue, no invented thoughts, not even a small one to smooth over a scene.
 
+### Settled rules of play
+
+- **Exact words only.** The player writes what the PC says. A summary such as "I talk the guard into letting me through" does not work.
+- **Reading people gives hints, never answers.** A high roll reveals quirks the player can interpret. The game never confirms a lie, and the hints are neither obvious nor clichéd.
+- **PC thoughts are private.** They feed only the PC's personality, not the characters or the GM's steering of the story.
+- **Personality has weight.** The PC's personality shows up as physical sensations and also changes dice rolls.
+- **Open rolls show the options.** Before an open roll, the player sees each possible result and its numbers. The options are realistic for this character in this situation, so some results may not be possible at all.
+- **No backing out.** Once the player types an action, the PC is doing it. Seeing the options does not let them change their mind.
+- **Some rolls are secret.** Reading people is one: the player only gets what the PC notices.
+- **The PC can die.** Death ends the story, and happens only when it is realistic. The list of options warns of death only when the PC could see the danger.
+- **Hidden dangers stay hidden.** The options use only what the PC could know. A secret never changes the rolled result; it shapes what happens next.
+- **Cheat mode.** An explicit tag lets the player step outside the rules to help route the story.
+
+Reasons are in [decisions.md](decisions.md).
+
+### Where it runs
+
+In the browser, designed for a phone screen first. It also opens on a computer, but the phone decides the layout.
+
 ### Setup
 
 1. Enter an OpenRouter key.
@@ -37,18 +56,37 @@ A complex world, populated by complex characters with complex behaviour, who are
 
 - The PC's **actions** are protected like thoughts and words: the player declares the attempt, the dice and the world decide the result, and the LLM never adds a further action for the PC.
 - The internal voice stops at the body. "Your hands are shaking" is allowed. "You are afraid" is not, because it tells the player what the PC feels.
-- NPCs cannot perceive what the PC thinks.
+- Summarised speech is handed back to the player to put into words, and no time passes in the game.
+- Honest people have quirks too, so a high roll on an honest person also shows something real. Otherwise, noticing anything at all would prove the lie.
+- Thoughts shape feelings such as fears, desires and loyalties, never skills. Thinking "I am a great swimmer" does not improve a roll. Personality changes slowly, through repeated thoughts, so one convenient thought just before a roll does nothing.
+- Cheat mode can steer the story, but it does not let the LLM write the PC's words or thoughts.
 - NPCs' hidden thoughts are not shown to the player. They show only through behaviour, slips and consequences.
 - Dice are rolled by app code, not by the LLM, because a language model cannot produce fair random numbers and will drift towards the dramatic result.
+- Rolls use a 20-sided die. The list of results is fixed before the die is rolled and cannot change afterwards.
 - The OpenRouter key stays on the player's device and is sent only to OpenRouter.
+
+## Team ideas, being tried in the first version
+
+The owner has agreed to try these and may drop any of them after playing.
+
+- **Life goes on without the PC.** Characters follow their own plans, whether or not the player turns up.
+- **People get the PC wrong.** They act on what they saw or heard. Some hide it, some blurt it out, some misjudge kindly.
+- **Talking is judged like real life.** Words are weighed against what the listener wants, fears and knows. A secret roll happens only when they are truly torn. Some say yes and never do it.
+- **People remember what was said.** Promises and insults stick; the rest may be misquoted.
+- **Everything typed is an attempt.** The player cannot declare results or invent items.
+- **Trying again is allowed but costs something,** such as time, noise or an injury.
+- **Say, Do and Think are separate buttons.** Saying and doing can be combined in one turn. A slip can be undone only before the game reacts.
+- **Some failures leave marks that return later,** without making a show of it.
+- **A low roll when reading someone still shows something true but less useful,** so the player cannot tell how well they rolled.
+- **Facts are written down before they are hinted at** and do not change afterwards. Feelings can.
+- **Reloading the page never gives a new roll.**
 
 ## Open questions
 
-- **Platform:** web app, desktop app, or phone?
 - **Audience:** just the owner, or other people too?
-- **PC thoughts:** may the GM use them to steer the story, or are they private flavour?
-- **Dice:** which system, how visible, and what triggers a roll?
-- **Failure:** can the PC die or lose for good? Can the player undo or reroll?
+- **Cheat mode:** what can it change (plot direction, dice results, facts, characters)?
+- **Dice:** what triggers a roll, and which other rolls are secret?
+- **Undo:** can the player ever go back to an earlier point, for example after dying?
 - **Models:** one model for everything, or a separate choice for the GM and the gameplay?
 - **Pacing:** does the world move only when the player does, or can things happen on their own?
 - **GM secrets:** can the player ever look behind the screen, for example after a story ends?
