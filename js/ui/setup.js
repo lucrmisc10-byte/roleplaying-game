@@ -1,10 +1,13 @@
 // Setup, one step per screen, and the key and model screens that Menu also uses.
 import { DEMO_SETUP } from '../demo.js';
+import { TEMPLATES } from '../templates.js';
 import { button, field, h, uid } from './dom.js';
 import { storiesList } from './menu.js';
 import { ERRORS, priceText } from './words.js';
 
 const BLANK = { name: '', body: '', skills: '', habits: '', past: '', world: '', style: '', keepOut: '' };
+const FIELDS = Object.keys(BLANK);
+const textOf = (from) => Object.fromEntries(FIELDS.map((k) => [k, from[k] ?? '']));
 const area = (rows, value) => h('textarea', { rows, value });
 
 /** Ask for a key and check it. `done` is called once OpenRouter has accepted it. */
@@ -79,8 +82,8 @@ export function modelForm(app, current, done) {
 export function createSetup(app, { message } = {}) {
   const saved = app.store.setup() || {};
   const draft = { ...BLANK, ...(app.demo && DEMO_SETUP), ...saved };
-  const steps = app.demo ? ['character', 'past', 'style'] : ['key', 'model', 'character', 'past', 'style'];
-  let step = app.demo || (app.hasKey && draft.model) ? 'character' : app.hasKey ? 'model' : 'key';
+  const steps = app.demo ? ['character', 'past', 'style'] : ['key', 'model', 'story', 'character', 'past', 'style'];
+  let step = app.demo ? 'character' : !app.hasKey ? 'key' : !draft.model ? 'model' : 'story';
   let warned = false;
   const warning = h('p', { class: 'status', role: 'status' });
 
@@ -98,24 +101,52 @@ export function createSetup(app, { message } = {}) {
   const go = (s) => { step = s; keep(); draw(); };
   const next = () => go(steps[steps.indexOf(step) + 1]);
 
+  // Which start is being written: 'own' or a template's id. The text of the others waits in `kept`, so switching loses nothing.
+  const picked = () => draft.pick || 'own';
+  const original = (id) => textOf(TEMPLATES.find((t) => t.id === id)?.setup || BLANK);
+  const textFor = (id) => (id === picked() ? textOf(draft) : draft.kept?.[id] || original(id));
+  const changed = (id) => FIELDS.some((k) => textFor(id)[k] !== original(id)[k]);
+  const pick = (id) => {
+    const text = textFor(id);
+    draft.kept = { ...draft.kept, [picked()]: textOf(draft) };
+    Object.assign(draft, text, { pick: id });
+    next();
+  };
+  const putBack = (id) => {
+    if (id === picked()) Object.assign(draft, original(id));
+    if (draft.kept) delete draft.kept[id];
+    go('story');
+  };
+
   const start = () => {
     if (!draft.name.trim()) { go('character'); return; }
-    const { model, ...text } = draft;
-    const setup = Object.fromEntries(Object.keys(BLANK).map((k) => [k, k === 'name' ? text[k].trim() : text[k]]));
-    try { app.begin(setup, model); } catch {
+    const setup = textOf(draft);
+    setup.name = setup.name.trim();
+    try { app.begin(setup, draft.model); } catch {
       warning.textContent = "This phone couldn't save the story, so it hasn't begun. Free some space, then try again.";
     }
   };
   const long = () => {
-    const chars = Object.keys(BLANK).reduce((n, k) => n + draft[k].length, 0);
+    const chars = FIELDS.reduce((n, k) => n + draft[k].length, 0);
     const room = app.demo ? Infinity : ((draft.model?.context || 32000) - 14000) * 3.5;
     return chars > room ? h('p', { class: 'status' }, 'This may be too long for this model. Shorten it, or pick another.') : null;
   };
 
   const screens = {
-    key: () => ['Your key', keyForm(app, () => go(draft.model ? 'character' : 'model')),
+    key: () => ['Your key', keyForm(app, () => go(draft.model ? 'story' : 'model')),
       h('p', { class: 'aside' }, h('a', { href: '?demo' }, 'Try it without a key'), ' in a short scripted demo.')],
     model: () => ['Choose a model', modelForm(app, draft.model, (m) => { draft.model = m; next(); })],
+    story: () => {
+      const card = (id, title, about) => h('li', {},
+        button([h('span', { class: 'start-title' }, title), h('span', { class: 'hint' }, about)], () => pick(id), 'model'),
+        id !== 'own' && changed(id) && h('p', { class: 'changed' }, 'You have changed this one. ', button('Put the original back', () => putBack(id))));
+      const mine = textFor('own').name.trim();
+      return ['Choose a story',
+        h('ul', { class: 'models' },
+          card('own', changed('own') ? 'Carry on with your own' : 'Write your own', changed('own') ? mine || 'What you wrote is still here.' : 'Your own character and world, from nothing.'),
+          ...TEMPLATES.map((t) => card(t.id, t.title, t.about))),
+        h('p', { class: 'hint' }, 'You can change everything before you begin. The last three are fan-made. The people who own those worlds have nothing to do with this game.')];
+    },
     character: () => {
       const name = bind(h('input', { type: 'text', autocomplete: 'off', maxlength: null }), 'name');
       const problem = h('p', { class: 'status', role: 'status' });

@@ -20,6 +20,7 @@ ${COMMON}
 
 FROM THE PLAYER'S TEXT
 - What the player wrote is true and outranks your ideas. Your secrets may add to it, never overturn it.
+- If the story is set in a known world, keep to how that world works at that time and place, and make up your own people and trouble for it. Its famous characters stay far away unless the player's text brings them in. Write everything in your own words; never repeat lines from the books, films or games.
 - If they wrote little, invent the place, the people and their trouble, not the PC's past. Leave what you don't know about the PC unknown.
 - If they wrote a lot, build from their names, places and conflicts first. Other people they name stay offstage.
 - Follow their style and tone, and leave out what they asked to keep out.
@@ -46,7 +47,7 @@ ${HUMAN}`,
 ${COMMON}
 
 VERDICT
-- needs_words: the player described speech instead of writing it ("I talk him into it", "I apologise to her"). Real words are never needs_words, even if they mention talking ("I told him you'd let me through"). Gestures are fine.
+- needs_words: the player described speech instead of writing it ("I talk him into it", "I apologise to her"). Real words are never needs_words, even if they mention talking ("I told him you'd let me through"). Gestures are fine. Casting a spell is an action, not speech: it needs no exact words.
 - needs_attempt: only a result, no attempt ("he dies").
 - not_there: they use an item the PC would have to be carrying and isn't. Ordinary things for this place are fine.
 - roll: a real attempt that could go either way, with consequences.

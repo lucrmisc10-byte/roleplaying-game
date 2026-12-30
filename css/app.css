@@ -73,6 +73,9 @@ input[type="checkbox"] { width: 24px; height: 24px; margin: 0.1rem 0 0; flex: no
 .setup .scroll > .model-form { flex: 1 0 auto; display: flex; flex-direction: column; }
 .model { width: 100%; flex-direction: column; align-items: flex-start; text-align: left; background: var(--panel); border-color: var(--hair); margin-bottom: 0.5rem; }
 .model-name { overflow-wrap: anywhere; }
+.start-title { font: 600 1.15rem/1.3 var(--serif); margin-bottom: 0.2rem; }
+.changed { font-size: 0.9rem; margin: -0.25rem 0 0.5rem; }
+.changed button { padding-inline: 0.25rem; font-size: inherit; }
 
 /* Story */
 .place { font: 600 1rem/1.25 var(--serif); padding-left: 0.75rem; overflow-wrap: anywhere; }
