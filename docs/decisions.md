@@ -4,6 +4,17 @@ What the owner has settled, newest first. Only the owner's choices go here; an a
 
 Format: date, decision, the reason, and what was rejected.
 
+## 2026-12-30: What cheat mode can do
+
+*The build team's reading of the owner's request, open to change. The owner's words: a cheat mode "where I can help route the story".*
+
+- The player tells the gamemaster, in their own words, what should happen: where the plot goes, events, people, facts, the place, the time, items, or how something turns out. It simply happens, with no judging and no dice.
+- It can also change what normal play can't: what is true, who someone really is, what they want, whether they lie, and what they are to the PC. The characters never notice; for them it was always so.
+- If the change is about something hidden, it stays hidden. Cheat mode changes the story; it doesn't answer questions about it.
+- The game still never writes the PC's words, thoughts, feelings or choices. What the player states about the PC, such as an injury or where they are, is shown as they wrote it.
+
+This answers what "A cheat mode tag" left open, unless the owner says otherwise.
+
 ## 2026-12-30: Private thoughts stay private
 
 PC thoughts feed only the PC's personality. No character can perceive or react to them, and the GM does not use them to steer the story.

@@ -21,7 +21,7 @@ This file separates what the owner has decided from what is only assumed. Change
 - **Some rolls are secret.** Reading people is one: the player only gets what the PC notices.
 - **The PC can die.** Death ends the story, and happens only when it is realistic. The list of options warns of death only when the PC could see the danger.
 - **Hidden dangers stay hidden.** The options use only what the PC could know. A secret never changes the rolled result; it shapes what happens next.
-- **Cheat mode.** An explicit tag lets the player step outside the rules to help route the story.
+- **Cheat mode.** An explicit tag lets the player step outside the rules to help route the story. What it can do is in [decisions.md](decisions.md).
 
 Reasons are in [decisions.md](decisions.md).
 
@@ -83,8 +83,7 @@ The owner has agreed to try these and may drop any of them after playing.
 
 ## Open questions
 
-- **Audience:** just the owner, or other people too?
-- **Cheat mode:** what can it change (plot direction, dice results, facts, characters)?
+- **Audience:** the owner has put the game online for anyone. Is it built for other people, or mainly for the owner?
 - **Dice:** what triggers a roll, and which other rolls are secret?
 - **Undo:** can the player ever go back to an earlier point, for example after dying?
 - **Models:** one model for everything, or a separate choice for the GM and the gameplay?

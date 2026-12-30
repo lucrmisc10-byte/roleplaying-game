@@ -1,12 +1,11 @@
 // The play screen. It draws what the engine holds and passes taps back; it decides nothing.
 import { bandFor } from '../dice.js';
 import { MAX_INPUT } from '../engine.js';
-import { playerWords } from '../state.js';
+import { CHEAT_TAG, cheatText, playerWords } from '../state.js';
 import { button, h, hidden } from './dom.js';
 import { download, openMenu } from './menu.js';
 import { rollSheet } from './sheet.js';
 import { countText, ERRORS, HANDED_BACK, NOT_SENT, waiting } from './words.js';
-
 
 export function createPlay(app, engine) {
   const { store } = app;
@@ -22,9 +21,12 @@ export function createPlay(app, engine) {
     if (b.kind === 'body') return h('p', { class: 'body' }, h('span', { class: 'tag' }, 'Body'), ' ', h('em', {}, b.text));
     return h('p', { class: 'narrator' }, b.text);
   };
-  const inputNode = (i) => (i.kind === 'say'
-    ? h('p', { class: 'pc say' }, hidden(`${name} says: `), said(i.text))
-    : h('p', { class: 'pc do' }, hidden(`${name} does: `), i.text));
+  const inputNode = (i) => {
+    if (i.kind === 'cheat') return h('p', { class: 'pc cheat' }, h('span', { class: 'tag' }, 'Cheat mode'), ' ', i.text);
+    return i.kind === 'say'
+      ? h('p', { class: 'pc say' }, hidden(`${name} says: `), said(i.text))
+      : h('p', { class: 'pc do' }, hidden(`${name} does: `), i.text);
+  };
   const rollNode = (n, label) => h('p', { class: 'rolled' }, h('b', {}, `${n}:`), ` ${label}`);
   const thoughtNode = (t) => h('section', { class: 'think' }, h('p', { class: 'thought' }, t.text), h('p', { class: 'hint' }, 'Nobody in the story knows'));
   const turnNode = (t) => h('section', { class: 'turn' },
@@ -34,17 +36,22 @@ export function createPlay(app, engine) {
 
   const place = h('p', { class: 'place' });
   const menuButton = button('Menu', () => menu(), 'quiet');
-  const header = h('header', { class: 'bar' }, place, menuButton);
+  const cheatButton = button('Cheat mode', () => { setCheat(!cheating); text.focus(); }, 'quiet cheat-switch', { 'aria-pressed': 'false' });
+  const header = h('header', { class: 'bar' }, place, cheatButton, menuButton);
   const story = h('main', { class: 'story', tabindex: '-1', 'aria-label': 'Story' });
   const announce = h('div', { class: 'sr', role: 'status' });
   const notice = h('p', { class: 'notice', role: 'status' });
-  const text = h('textarea', { rows: 2, 'aria-label': `What ${name} says, does or thinks`, placeholder: `What does ${name} say, do or think?`, value: store.draft(id), enterkeyhint: 'enter' });
+  const text = h('textarea', { rows: 2, enterkeyhint: 'enter' });
   const think = button('Think it', () => send('think'), 'think-it');
   const act = button('Do it', () => send('do'), 'outlined');
   const say = button('Say it', () => send('say'), 'filled');
   const undoBox = h('div', { class: 'undo', hidden: true }, button('Undo', () => undo(), 'outlined wide'));
   const count = h('p', { class: 'count', role: 'status' });
-  const dock = h('div', { class: 'dock' }, undoBox, notice, text, count, h('div', { class: 'buttons' }, think, h('span', { class: 'gap' }), act, say));
+  const buttons = h('div', { class: 'buttons' }, think, h('span', { class: 'gap' }), act, say);
+  const makeIt = button('Make it happen', () => send('cheat'), 'filled');
+  const cheatLabel = h('p', { class: 'cheat-label', hidden: true }, 'Tell the gamemaster what should happen');
+  const cheatButtons = h('div', { class: 'buttons cheat-buttons', hidden: true }, button('Leave cheat mode', () => { setCheat(false); text.focus(); }, 'outlined'), makeIt);
+  const dock = h('div', { class: 'dock' }, undoBox, notice, cheatLabel, text, count, buttons, cheatButtons);
   const ending = h('div', { class: 'dock ended', hidden: true },
     button('Read from the start', () => { story.scrollTo({ top: 0 }); story.focus(); }, 'outlined'), button('New story', () => app.setup(), 'filled'));
   const bar = button('Back to the roll', () => openSheet(), 'filled wide');
@@ -66,6 +73,7 @@ export function createPlay(app, engine) {
   let clock = null;
   let closed = false;
   let inMenu = false;
+  let cheating = false;
 
   const pieces = () => {
     const s = engine.story;
@@ -178,10 +186,29 @@ export function createPlay(app, engine) {
     barBox.hidden = !(engine.waitingForRoll && small);
     undoBox.hidden = !engine.held;
     const length = text.value.trim().length;
-    count.textContent = countText(length, MAX_INPUT);
+    count.textContent = countText(length, MAX_INPUT, cheating ? 'send in one go' : undefined);
     think.disabled = !engine.open || !length;
     act.disabled = think.disabled || length > MAX_INPUT;
     say.disabled = act.disabled;
+    makeIt.disabled = act.disabled;
+    cheatButton.hidden = !s.world || s.dead;
+    cheatButton.disabled = engine.waitingForRoll;
+  }
+
+  /** The dock changes into a line to the gamemaster and back. Whatever is typed stays. */
+  function setCheat(on) {
+    cheating = on;
+    dock.classList.toggle('cheating', on);
+    cheatLabel.hidden = !on;
+    cheatButtons.hidden = !on;
+    buttons.hidden = on;
+    cheatButton.setAttribute('aria-pressed', String(on));
+    text.setAttribute('aria-label', on ? 'Cheat mode: what should happen' : `What ${name} says, does or thinks`);
+    text.placeholder = on ? 'Skip to the morning. Have someone arrive.' : `What does ${name} say, do or think?`;
+    app.back.set('cheat', on ? () => setCheat(false) : null);
+    saveDraft();
+    grow();
+    drawDock();
   }
 
   function drawRoll() {
@@ -226,15 +253,19 @@ export function createPlay(app, engine) {
 
   // ---- The player ----
 
-  function putBack(words) {
-    text.value = [words, text.value].filter((x) => x.trim()).join('\n');
+  function putBack(input) {
+    text.value = [input.text, text.value].filter((x) => x.trim()).join('\n');
+    if (input.kind === 'cheat' && !cheating) setCheat(true);
     grow();
     saveDraft();
   }
   let draftTimer = null;
   function saveDraft() {
     clearTimeout(draftTimer);
-    if (!closed) store.saveDraft(id, [engine.held?.text, text.value].filter(Boolean).join('\n'));
+    if (closed) return;
+    const words = [engine.held?.text, text.value].filter(Boolean).join('\n');
+    // The tag keeps a cheat a cheat after a reload, so its secrets can't be sent as something the PC does.
+    store.saveDraft(id, words && (cheating || engine.held?.kind === 'cheat') ? CHEAT_TAG + words : words);
   }
   function grow() {
     text.style.height = 'auto';
@@ -242,6 +273,11 @@ export function createPlay(app, engine) {
   }
   function send(kind) {
     const words = text.value;
+    if (['say', 'do'].includes(kind) && cheatText(words) === '') { // only the tag: they want the mode
+      text.value = '';
+      setCheat(true);
+      return;
+    }
     if (kind === 'think') {
       pinned = false; // a thought is added below what is being read
       if (engine.think(words)) {
@@ -251,6 +287,7 @@ export function createPlay(app, engine) {
       } else if (engine.error?.kind === 'storage') { notice.textContent = NOT_SENT; engine.clearError(); }
     } else if (engine.submit(kind, words)) {
       text.value = '';
+      if (cheating) setCheat(false); // once, then back to normal
       notice.textContent = '';
       pinned = true;
       text.blur();
@@ -261,8 +298,8 @@ export function createPlay(app, engine) {
     drawDock();
   }
   function undo() {
-    const words = engine.undo();
-    if (words !== null) { putBack(words); drawDock(); text.focus(); }
+    const input = engine.undo();
+    if (input) { putBack(input); drawDock(); text.focus(); }
   }
   function menu(start) {
     inMenu = true;
@@ -274,6 +311,10 @@ export function createPlay(app, engine) {
   const resized = new ResizeObserver(() => { if (pinned) toTop(story.lastElementChild); });
   resized.observe(story);
   addEventListener('pagehide', saveDraft);
+  const draft = store.draft(id);
+  const direction = cheatText(draft);
+  text.value = direction ?? draft;
+  setCheat(direction !== null);
   queueMicrotask(grow);
 
   return {

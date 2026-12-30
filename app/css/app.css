@@ -1,6 +1,7 @@
 :root {
   --bg: #E3E8E7; --ink: #14252B; --muted: #3D4F54; --panel: #F6F9F8;
   --line: #6B7C80; --hair: #9AA8AA; --red: #8A2B2B; --speech: #1F5668;
+  --cheat: #5A3672; --cheat-bg: #E9E1EF;
   --serif: Literata, "Iowan Old Style", Charter, Palatino, "Palatino Linotype", Georgia, serif;
   --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
@@ -87,6 +88,8 @@ input[type="checkbox"] { width: 24px; height: 24px; margin: 0.1rem 0 0; flex: no
 .tag { font: 600 0.8rem/1.4 var(--sans); display: block; }
 .pc { background: var(--ink); color: var(--panel); border-radius: 8px; padding: 0.65rem 0.85rem; }
 .pc.do { font-family: var(--sans); font-size: 0.95em; }
+.pc.cheat { background: var(--cheat-bg); color: var(--ink); border: 4px double var(--cheat); font-family: var(--sans); font-size: 0.95em; }
+.pc.cheat .tag { color: var(--cheat); font-weight: 700; }
 .rolled { font: 500 0.95em/1.4 var(--sans); }
 .think { padding: 0.75rem 0; }
 .thought { border: 1.5px dashed var(--line); border-radius: 8px; padding: 0.65rem 0.85rem; }
@@ -98,6 +101,14 @@ input[type="checkbox"] { width: 24px; height: 24px; margin: 0.1rem 0 0; flex: no
 .died { font-weight: 700; margin-top: 1.5em; }
 .dock { flex: none; padding: 0.6rem max(1rem, env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); border-top: 1px solid var(--hair); background: var(--bg); }
 .dock textarea { resize: none; max-height: 34vh; overflow-y: auto; }
+.dock.cheating { background: var(--cheat-bg); border-top: 4px double var(--cheat); }
+.dock.cheating textarea { border-color: var(--cheat); }
+.dock.cheating .filled:not(:disabled) { background: var(--cheat); border-color: var(--cheat); }
+.cheat-label { color: var(--cheat); font-weight: 700; font-size: 0.95rem; line-height: 1.35; margin-bottom: 0.4rem; }
+.cheat-buttons { justify-content: space-between; }
+.cheat-buttons button { padding-inline: 0.75rem; }
+.cheat-switch { margin-left: auto; white-space: nowrap; font-weight: 500; }
+.cheat-switch[aria-pressed="true"] { background: var(--cheat); color: #fff; border-color: var(--cheat); box-shadow: none; }
 .notice { font-weight: 600; margin-bottom: 0.5rem; }
 .notice:empty { display: none; }
 .count { font-size: 0.9rem; color: var(--muted); margin-top: 0.35rem; }

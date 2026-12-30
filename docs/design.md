@@ -8,6 +8,8 @@ A static page in `app/`: plain HTML, CSS and ES modules, no build step, no depen
 
 Game rules, model calls, storage and interface live in separate modules. The rules must run without a key or a network.
 
+**Hosting:** the folder works from any address, including `/roleplaying-game/` on GitHub Pages, because every path is relative. A Content-Security-Policy in `index.html` allows scripts and styles from the page's own site only, and connections only to that site and `https://openrouter.ai`. A web manifest and icons let it be added to a phone's home screen. There is no service worker, so nothing works offline and an update shows on the next load. All project pages of one `github.io` account share the same browser storage, so another page published there could read a remembered key and the saves.
+
 **Demo mode** (`?demo`, and a "Try it without a key" link on the first screen) uses a scripted fake model, so the whole game can be seen and tested for free. It says clearly that it is a scripted demo.
 
 ## A turn
@@ -27,6 +29,8 @@ The stage is saved after every step, so a reload resumes and never throws a die 
 7. **Checker** (no secrets) reads the finished sentences. See the PC rule below.
 8. **Checks in code**, then the blocks are shown together.
 
+**Cheat mode** replaces steps 3 to 5 with one **Cheat** call, and no die is thrown. See "Cheat mode" below.
+
 Setup makes a **World** call, then the Writer turns its opening events into the first scene. The Checker reads that scene too.
 
 | Call | Given | Never given | max_tokens |
@@ -34,12 +38,29 @@ Setup makes a **World** call, then the Writer turns its opening events into the 
 | World | character, backstory, lore, style, keep-out | thoughts | 4000 |
 | Referee | character sheet, PC condition and items, place, who is present and how they look, last 4 turns as shown, earlier attempts, input | thoughts, facts, NPC minds, thread | 800 |
 | GM | full state, last 12 turns as shown, due steps, input, rolled band, `READING` or `lean` | thoughts, unrolled bands | 2000 |
-| Writer | style, place, public looks, last 4 turns, input, rolled band label, events | thoughts, facts, NPC minds, roll kind, reading tier, lean | 1200 |
+| Cheat | all the GM sees, plus the direction | thoughts | 4000 |
+| Writer | style, place, public looks, last 4 turns, input, rolled band label, events | thoughts, facts, NPC minds, roll kind, reading tier, lean, any cheat direction | 1200 |
 | Checker | the player's exact input and whether it was Say or Do, the PC's name and look, the characters' names, the open roll's label, numbered sentences marked narrator, body or speech | thoughts, facts, NPC minds, thread, place, style, earlier turns, any sign that a secret roll was made | 600 |
 
 A normal turn is four calls. The Checker adds about 1,200 tokens read and under 100 written, roughly a tenth more per turn, and a few seconds. A flagged sentence costs two more calls: one rewrite and one more check.
 
+The GM also gets the cheat directions: those of the last 12 turns in place, and up to 20 older ones as a list. The Referee and the Writer see such a turn without its direction. The Checker gets the direction for that turn only.
+
 Player text goes into the user message as JSON inside `DATA`. Older turns stay on the device; `remember` lines persist, newest 12 per character.
+
+## Cheat mode
+
+The player tells the gamemaster what should happen, and it happens: plot, events, people, facts, place, time, items, or how something turns out.
+
+**Using it.** The **Cheat mode** button in the header changes the dock: tinted, double border, "Tell the gamemaster what should happen", **Leave cheat mode** and **Make it happen**. Back leaves it too. It turns itself off after one use. A Say or Do that begins with `[cheat mode]`, `[cheat]` or `cheat mode:` (any case) is a cheat, with the tag removed; the tag alone switches the mode on. The same 2,000 letters and 2-second Undo apply. It is off while a roll waits and gone after death. A direction that comes back to the box comes back in cheat mode, and an unsent one is saved with its tag, so it can't be sent as an action by mistake.
+
+**What the call returns.** Events, like the GM, and what a normal turn can't change: facts (set or removed, with `in_the_open` for what the PC now knows), whole characters (new or changed, with `ties` to the PC), characters gone for good, the place, the thread, and the time in either direction. The code checks all of it. A fault in the state sends the answer back once, and then nothing changes; events that break a rule are dropped, and if none is left the page says "A little time passes."
+
+**Hidden changes.** When the direction is to stay hidden (the call says so, or that part of the direction has the word "secretly"), telling words from it may not appear in any event, spoken line, look, or the place, unless they are already on the page. Characters never know that anything was changed. Asking for a secret makes something happen that brings it out; nobody just confesses.
+
+**The PC.** What the direction states about the PC may be shown, no more than was written. A direction that only asks for the PC's words, thoughts or feelings comes back with "Cheat mode can't write what {name} says, thinks or feels. Only you do that. Write what should happen around {name}." A cheat can't kill the PC. All the checks below apply, and the Checker is told it was a cheat.
+
+**Afterwards.** The direction stays in the story and in the download, labelled "Cheat mode". Earlier roll results against a changed character no longer bind. After any failure, until the result is on the page, **Take it back** undoes the whole cheat.
 
 ## Checks in code
 
@@ -77,11 +98,11 @@ Errors: 401 bad key; 402 no credit; 403 refused if `metadata.reasons` exists, el
 
 Phones first: 360 to 430 px wide, thumb use, keyboard often open. On a computer, the same column centred.
 
-Colours: background `#E3E8E7`, ink `#14252B`, muted `#3D4F54`, panel `#F6F9F8`, control borders `#6B7C80`, hairlines `#9AA8AA`, red `#8A2B2B`, speech `#1F5668`. Literata for story text (18px, adjustable), Instrument Sans for controls, with good system fallbacks. Voices must differ by more than colour: speech has the name and quotation marks in bold; body is red italic with a label; PC words are in a dark block with quotation marks; actions are in a dark block without them; thoughts have a dashed outline and "Nobody in the story knows"; narrator is plain.
+Colours: background `#E3E8E7`, ink `#14252B`, muted `#3D4F54`, panel `#F6F9F8`, control borders `#6B7C80`, hairlines `#9AA8AA`, red `#8A2B2B`, speech `#1F5668`. Literata for story text (18px, adjustable), Instrument Sans for controls, with good system fallbacks. Voices must differ by more than colour: speech has the name and quotation marks in bold; body is red italic with a label; PC words are in a dark block with quotation marks; actions are in a dark block without them; thoughts have a dashed outline and "Nobody in the story knows"; narrator is plain; a cheat direction is in a tinted box with a double border and the label "Cheat mode" (`#5A3672` on `#E9E1EF`).
 
 **Setup,** one step per screen with Back, drafts saved: key (**Check key**), model (search, price, **Use this model**), character (name required; body, skills, habits; **Next** or **Start now**), past and world (**Next**), style and tone and things to avoid (**Begin**). Never cut long text silently. Never mention that someone will be lying.
 
-**Play:** header with place and Menu; story; dock with the text box and **Think it** (dashed, left, apart), **Do it** (outlined), **Say it** (filled). Buttons 48px high, off when empty. Text at least 16px so iOS doesn't zoom. Enter makes a new line. The dock sits above the keyboard (`visualViewport`), respects safe areas, and sending closes the keyboard. New text scrolls the player's last block to the top unless they scrolled away. No suggested lines, ever. **Undo** sits in the dock, so it is always on screen. The phone's Back button closes a menu page, the menu or the roll sheet, and steps back through the setup; with nothing open it leaves. Quotation marks the player typed are never doubled.
+**Play:** header with place, **Cheat mode** and Menu; story; dock with the text box and **Think it** (dashed, left, apart), **Do it** (outlined), **Say it** (filled). Buttons 48px high, off when empty. Text at least 16px so iOS doesn't zoom. Enter makes a new line. The dock sits above the keyboard (`visualViewport`), respects safe areas, and sending closes the keyboard. New text scrolls the player's last block to the top unless they scrolled away. No suggested lines, ever. **Undo** sits in the dock, so it is always on screen. The phone's Back button closes a menu page, the menu or the roll sheet, and steps back through the setup; with nothing open it leaves. Quotation marks the player typed are never doubled.
 
 **Open roll:** a bottom sheet titled with the player's own words, two lines at most, with the number box ("?" until rolled) beside them; both stay in view. Then the reasons, then one row per result. Row height grows with its chance; each row says "9 in 20". **Roll** stays pinned. There is no cancel; the sheet can shrink to a "Back to the roll" bar. The number spins briefly, the row is marked, then the line "14: Glances off" stays in the story.
 
@@ -109,4 +130,4 @@ After an open roll, add "You still rolled 14." Handed-back text: "Write the exac
 
 ## Not in this version
 
-Cheat mode, subplots, long memory, and personality from thoughts affecting the body or the dice.
+Subplots, long memory, and personality from thoughts affecting the body or the dice.

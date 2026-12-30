@@ -12,6 +12,7 @@ export const ERRORS = {
   stopped: ['Stopped waiting. Your story is safe.', ['again']],
   storage: ["This phone couldn't save your story, so it is waiting here. Free some space, then try again.", ['again', 'download']],
   stale: ['This story has moved on in another tab.', ['reload']],
+  demo: ["The scripted demo can't do that one. It knows a few: have the bailiff arrive, skip to the morning, or make Oskar your cousin, secretly or not.", []],
   gone: ["This story was deleted in another tab, so it can't go on here.", ['fresh', 'download']],
 };
 export const NOT_SENT = "This phone couldn't save your story, so nothing was sent. Free some space, then send it again.";
@@ -20,6 +21,7 @@ export const HANDED_BACK = {
   needs_words: (name) => `Write the exact words ${name} says. No time has passed.`,
   needs_attempt: (name) => `Write what ${name} tries, not how it ends.`,
   not_there: (name) => `${name} doesn't have that.`,
+  only_the_pc: (name) => `Cheat mode can't write what ${name} says, thinks or feels. Only you do that. Write what should happen around ${name}.`,
 };
 
 export function waiting(ms) {
@@ -39,8 +41,8 @@ export function priceText(m) {
 }
 
 /** Shown only near the limit, so nobody meets it by surprise. */
-export function countText(length, max) {
+export function countText(length, max, what = 'say or do in one go') {
   if (length <= max * 0.9) return '';
   const n = (x) => x.toLocaleString('en');
-  return length > max ? `${n(length)} of ${n(max)} letters. Too long to say or do in one go. Nothing has been cut.` : `${n(length)} of ${n(max)} letters`;
+  return length > max ? `${n(length)} of ${n(max)} letters. Too long to ${what}. Nothing has been cut.` : `${n(length)} of ${n(max)} letters`;
 }
