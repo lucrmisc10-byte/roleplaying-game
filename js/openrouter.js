@@ -71,7 +71,8 @@ export function createClient({ getKey, fetch = (...a) => globalThis.fetch(...a),
         });
         const text = await res.text();
         try { json = JSON.parse(text); } catch { json = null; }
-      } catch {
+      } catch (e) {
+        if (e instanceof GameError) throw e; // the scripted demo, saying what it can't do
         throw new GameError(signal?.aborted ? 'stopped' : 'offline');
       }
       const error = json?.error || json?.choices?.[0]?.error || null;

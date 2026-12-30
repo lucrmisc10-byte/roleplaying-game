@@ -1,11 +1,11 @@
-// Asking a model for one of the five answers: build the request, check the reply, ask once more if it is bad.
+// Asking a model for one of the six answers: build the request, check the reply, ask once more if it is bad.
 import { GameError } from './errors.js';
 import { PROMPTS, SCHEMAS } from './prompts.js';
 import { conform, looksRefused, parseReply } from './reply.js';
-import { checkChecker, checkGm, checkReferee, checkWorld, checkWriter, forModels, requestData } from './state.js';
+import { checkChecker, checkCheat, checkGm, checkReferee, checkWorld, checkWriter, forModels, requestData } from './state.js';
 
-const MAX_TOKENS = { world: 4000, referee: 800, gm: 2000, writer: 1200, checker: 600 };
-const CHECKS = { world: checkWorld, referee: checkReferee, gm: checkGm, writer: checkWriter, checker: checkChecker };
+const MAX_TOKENS = { world: 4000, referee: 800, gm: 2000, cheat: 4000, writer: 1200, checker: 600 };
+const CHECKS = { world: checkWorld, referee: checkReferee, gm: checkGm, cheat: checkCheat, writer: checkWriter, checker: checkChecker };
 
 /**
  * `extra` goes into DATA beside the usual contents; `fix` lists what was wrong with an earlier answer;

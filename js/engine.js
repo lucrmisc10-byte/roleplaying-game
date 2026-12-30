@@ -4,12 +4,13 @@ import { rollD20 } from './dice.js';
 import { GameError } from './errors.js';
 import { bluntProblem } from './pcrule.js';
 import {
-  applyGm, applyReferee, applyWorld, assemble, finishTurn, flaggedBy, numbered, scrub, takeBack, throwDie, undecided,
+  applyCheat, applyGm, applyReferee, applyWorld, assemble, cheatText, finishTurn, flaggedBy, numbered, scrub, takeBack, throwDie, undecided,
 } from './state.js';
 
 export const HOLD_MS = 2000;
-export const MAX_INPUT = 2000; // letters in one Say or Do; thoughts may be longer
+export const MAX_INPUT = 2000; // letters in one Say, Do or cheat; thoughts may be longer
 const NO_ANSWER = new Set(['refused', 'unusable', 'model']); // the model can't deal with this input, so waiting won't help
+const LOST = new Set(['gone', 'stale']); // this copy of the story is over
 
 const WHY = {
   pc_words: "This sentence puts words in the PC's mouth",
@@ -61,6 +62,10 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
     async gm(signal) {
       const g = await ask(client, 'gm', story, { signal });
       commit((s) => applyGm(s, g));
+    },
+    async cheat(signal) {
+      const c = await ask(client, 'cheat', story, { signal });
+      commit((s) => applyCheat(s, c));
     },
     async writer(signal) {
       const put = (a) => assemble(a.blocks, story.turn.events, story.world.npcs);
@@ -135,22 +140,25 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
       changed();
       return running;
     },
+    /** Say, do or cheat. A Say or Do that begins with the typed tag is a cheat too. */
     submit(kind, text) {
-      const t = text.trim();
-      if (!engine.open || !t || t.length > MAX_INPUT || !['say', 'do'].includes(kind)) return false;
+      const cheat = cheatText(text);
+      const t = cheat ?? text.trim();
+      if (!engine.open || !t || t.length > MAX_INPUT || !['say', 'do', 'cheat'].includes(kind)) return false;
       error = null;
-      held = { kind, text: t };
+      held = { kind: cheat === null ? kind : 'cheat', text: t };
       timer = setTimeout(engine.commitHeld, holdMs);
       changed();
       return true;
     },
+    /** Returns what was typed, and what kind it was. */
     undo() {
       if (!held) return null;
       clearTimeout(timer);
-      const { text } = held;
+      const input = held;
       held = null;
       changed();
-      return text;
+      return input;
     },
     commitHeld() {
       if (!held || closed) return Promise.resolve();
@@ -158,9 +166,9 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
       const input = held;
       held = null;
       try {
-        commit((s) => { s.returned = null; s.turn = { id: s.log.length, stage: 'referee', input }; }, { keep: false });
+        commit((s) => { s.returned = null; s.turn = { id: s.log.length, stage: input.kind === 'cheat' ? 'cheat' : 'referee', input }; }, { keep: false });
       } catch (e) {
-        error = { kind: e.kind || 'storage', giveBack: input.text };
+        error = { kind: e.kind || 'storage', giveBack: input };
         changed();
         return Promise.resolve();
       }
@@ -195,10 +203,16 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
       const r = story.returned;
       if (!r || r.taken) return null;
       try { commit((s) => { s.returned.taken = true; }, { keep: false }); } catch { story.returned.taken = true; }
-      return r.text;
+      return r;
     },
-    /** True after a failure while nothing has been decided, whether or not a secret roll was made. */
-    get canTakeBack() { return NO_ANSWER.has(error?.kind) && !running && !unsaved && undecided(story); },
+    /**
+     * True after a failure while nothing has been decided, whether or not a secret roll was made.
+     * A cheat has no dice and nothing at stake, so any failure will do until its result is on the page.
+     */
+    get canTakeBack() {
+      if (!error || running || unsaved) return false;
+      return story.turn?.input?.kind === 'cheat' ? !LOST.has(error.kind) : NO_ANSWER.has(error.kind) && undecided(story);
+    },
     takeBack() {
       if (!engine.canTakeBack) return false;
       try { commit(takeBack, { keep: false }); error = null; } catch (e) { error = { kind: e.kind || 'storage' }; }

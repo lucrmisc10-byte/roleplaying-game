@@ -5,6 +5,7 @@ import { badSentences, bluntProblem, leakTest, spokenOnly, splitSentences, witho
 const RECENT = { referee: 4, gm: 12, writer: 4 };
 const MEMORIES = 12;
 const ATTEMPTS = 10;
+const OLDER_CHEATS = 20;
 
 export function newStory({ id, setup, model, now }) {
   return {
@@ -35,9 +36,12 @@ export function minutes(text) {
 
 // ---- What each call is given ----
 
-const typed = (input) => (input.kind === 'say' ? { player_says: input.text } : { player_does: input.text });
-const shown = (log, n) => log.slice(-n).map((t) => ({
-  ...(t.input && typed(t.input)),
+const FIELD = { say: 'player_says', do: 'player_does', cheat: 'cheat_direction' };
+const typed = (input) => ({ [FIELD[input.kind]]: input.text });
+const isCheat = (input) => input?.kind === 'cheat';
+/** Turns as the player saw them. A cheat direction may hold secrets, so only a caller that asks for it gets it. */
+const shown = (log, n, { cheats = false } = {}) => log.slice(-n).map((t) => ({
+  ...(t.input && (cheats || !isCheat(t.input)) && typed(t.input)),
   ...(t.roll && { result: t.roll.label }),
   shown: t.blocks.map((b) => ({ voice: b.kind === 'npc' ? b.name : b.kind, text: b.text })),
 }));
@@ -54,8 +58,24 @@ const sheet = (s) => ({ name: s.name, body: s.body, skills: s.skills, habits: s.
 export function visibleScene(m) {
   const w = m.world;
   return [w.place.look, ...w.place.objects, ...present(w).map((n) => n.look),
-    ...m.log.slice(-RECENT.referee).flatMap((t) => t.blocks.map((b) => b.text))].join('\n');
+    ...m.log.slice(w.since || 0).slice(-RECENT.referee).flatMap((t) => t.blocks.map((b) => b.text))].join('\n');
 }
+
+/** Everything the gamemaster knows, for a turn or for a cheat. */
+const gmSees = ({ setup, world: w, log }) => {
+  const now = minutes(w.time);
+  const older = log.slice(0, -RECENT.gm).filter((t) => isCheat(t.input)).slice(-OLDER_CHEATS).map((t) => t.input.text);
+  return {
+    time: w.time, place: w.place,
+    character: { ...sheet(setup), backstory: setup.past }, lore: setup.world, style_and_tone: setup.style, keep_out: setup.keepOut,
+    pc: w.pc, facts: w.facts, characters: w.npcs, thread: w.thread,
+    steps_done: w.stepsDone,
+    steps_due: w.thread.steps.filter((s) => !w.stepsDone.includes(s.id) && minutes(s.at) <= now),
+    marks: w.marks, turns_without_change: w.quiet, scene: w.scene,
+    ...(older.length && { older_directions: older }),
+    recent_turns: shown(log, RECENT.gm, { cheats: true }),
+  };
+};
 
 export const requestData = {
   world: ({ setup }) => ({
@@ -71,24 +91,17 @@ export const requestData = {
     input: typed(m.turn.input),
   }),
   gm: (m) => {
-    const { setup, world: w, turn } = m;
-    const now = minutes(w.time);
-    const r = turn.roll;
+    const { turn } = m;
     return {
-      time: w.time, place: w.place,
-      character: { ...sheet(setup), backstory: setup.past }, lore: setup.world, style_and_tone: setup.style, keep_out: setup.keepOut,
-      pc: w.pc, facts: w.facts, characters: w.npcs, thread: w.thread,
-      steps_done: w.stepsDone,
-      steps_due: w.thread.steps.filter((s) => !w.stepsDone.includes(s.id) && minutes(s.at) <= now),
-      marks: w.marks, turns_without_change: w.quiet, scene: w.scene,
-      recent_turns: shown(m.log, RECENT.gm),
+      ...gmSees(m),
       input: typed(turn.input),
-      ...(r && { rolled: bandResult(r) }),
+      ...(turn.roll && { rolled: bandResult(turn.roll) }),
       ...(turn.cost && { cost_of_trying_again: turn.cost }),
       ...(turn.reading && { READING: turn.reading }),
       ...(turn.lean && { lean: turn.lean }),
     };
   },
+  cheat: (m) => ({ ...gmSees(m), ...typed(m.turn.input) }),
   writer: (m) => {
     const { setup, world: w, turn } = m;
     const acting = new Set(turn.events.map((e) => e.actor));
@@ -98,7 +111,7 @@ export const requestData = {
       place: { name: w.place.name, look: w.place.look },
       looks: w.npcs.filter((n) => n.present || acting.has(n.id)).map((n) => ({ name: n.name, look: n.look })),
       recent_turns: shown(m.log, RECENT.writer),
-      ...(turn.input && { input: typed(turn.input) }),
+      ...(turn.input && !isCheat(turn.input) && { input: typed(turn.input) }), // a cheat's text may hold secrets; its events don't
       ...(turn.roll && { result: bandResult(turn.roll).result }),
       events: turn.events.map((e) => ({ id: e.id, actor: names[e.actor] || e.actor, type: e.type, text: e.text })),
     };
@@ -108,7 +121,7 @@ export const requestData = {
     pc_name: setup.name,
     pc_look: world.pc.look,
     characters: world.npcs.map((n) => n.name),
-    ...(turn.input && { input: typed(turn.input) }),
+    ...(turn.input && (isCheat(turn.input) ? typed(turn.input) : { input: typed(turn.input) })),
     ...(turn.roll && { result: bandResult(turn.roll).result }),
     sentences: sentences.map(({ n, kind, text }) => ({ n, kind, text })),
   }),
@@ -126,7 +139,7 @@ export const ruleContext = (story, kind = 'narrator') => ({
 });
 
 const secretsOf = (world, extra = []) => [
-  ...world.facts.map((f) => f.truth),
+  ...world.facts.filter((f) => !f.in_the_open).map((f) => f.truth),
   ...world.npcs.flatMap((n) => [n.hidden, n.lie, n.truth]),
   ...extra,
 ].filter(Boolean);
@@ -282,7 +295,7 @@ export function applyWorld(story, w) {
 export function applyReferee(story, r, roll) {
   const { turn } = story;
   if (r.verdict.startsWith('needs_') || r.verdict === 'not_there') {
-    story.returned = { text: turn.input.text, code: r.verdict };
+    story.returned = { ...turn.input, code: r.verdict };
     story.turn = null;
     return;
   }
@@ -322,25 +335,140 @@ export function throwDie(story, roll) {
   turn.stage = 'gm';
 }
 
-export function applyGm(story, g) {
-  const w = story.world;
-  const harm = story.turn.roll ? bandFor(story.turn.roll.bands, story.turn.roll.n).harm : 'none';
+/** What every gamemaster answer changes: the time, everyone's mind, the marks, the PC's body and bag. */
+function moveWorld(w, g) {
   w.time = g.time;
-  const trace = story.turn.traceGiven;
-  if (trace) { const n = w.npcs.find((x) => x.id === trace.id); n.tracesGiven = [...(n.tracesGiven || []), trace.tier]; }
   for (const n of g.npcs) {
-    const npc = w.npcs.find((x) => x.id === n.id);
-    Object.assign(npc, { hidden: n.hidden, cause: n.cause, present: n.present, plan: n.plan, next: n.next, thinks_of_pc: n.thinks_of_pc });
-    npc.remember = [...npc.remember, ...n.remember.filter((x) => x.trim())].slice(-MEMORIES);
+    const npc = w.npcs.find((x) => x.id === idOf(w, n.id));
+    if (npc) Object.assign(npc, { hidden: n.hidden, cause: n.cause, present: n.present, plan: n.plan, next: n.next, thinks_of_pc: n.thinks_of_pc });
+    if (npc) npc.remember = [...npc.remember, ...n.remember.filter((x) => x.trim())].slice(-MEMORIES);
   }
   const steps = new Set(w.thread.steps.map((s) => s.id));
   w.stepsDone = [...new Set([...w.stepsDone, ...g.steps_done.filter((s) => steps.has(s))])];
   w.marks = [...w.marks.filter((m) => !g.used_marks.includes(m)), ...g.new_marks.filter((m) => m.trim())];
   w.pc = { ...w.pc, condition: tells(g.pc.condition) ? w.pc.condition : g.pc.condition, items: g.pc.items };
   w.scene = g.scene;
+}
+
+export function applyGm(story, g) {
+  const w = story.world;
+  const harm = story.turn.roll ? bandFor(story.turn.roll.bands, story.turn.roll.n).harm : 'none';
+  const trace = story.turn.traceGiven;
+  if (trace) { const n = w.npcs.find((x) => x.id === trace.id); n.tracesGiven = [...(n.tracesGiven || []), trace.tier]; }
+  moveWorld(w, g);
   w.quiet = g.something_changed ? 0 : w.quiet + 1;
   // The dice decide death, not the model: the rolled band is final either way.
   story.turn = { ...story.turn, stage: 'writer', events: g.events, dies: harm === 'death' };
+}
+
+// ---- Cheat mode: the player tells the gamemaster what should happen ----
+
+const COMMON_WORDS = new Set(`the and was were his her hers she him you not are has had but for all any can did get let now one our out own see too two who why yet its make made
+  have that this with from they them their then than when what will would should could just only really secretly secret actually know knows known knew been being does doing done
+  into over under story turn turns become becomes became there here where which while more most some someone something nobody anyone everyone never always ever also even still very
+  much many want wants like tell told say says said think thinks person people character thing things mine myself yourself himself herself because about after before again`.split(/\s+/));
+const stems = (list) => list.join(' ').toLowerCase().replace(/['’]s\b/g, '').match(/\p{L}{3,}/gu)?.map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)) || [];
+
+/**
+ * For something the player wants kept hidden: a test for any telling word of theirs that isn't on the page already.
+ * "Have a stranger arrive, who is secretly my aunt" hides only the part with "secretly", unless all of it is to stay hidden.
+ */
+function tellsOf(story, all) {
+  const parts = story.turn.input.text.split(/[.,;:!?\n]|\s(?:and|but|who|while)\s/i);
+  const secret = parts.filter((p) => /\bsecretly\b/i.test(p));
+  const hide = secret.length ? secret : all ? parts : [];
+  const w = story.world;
+  const open = new Set(stems([story.setup.name, w.place.name, w.place.look, ...w.place.objects, w.pc.look, w.pc.condition, ...w.pc.items, ...w.npcs.flatMap((n) => [n.name, n.look]), ...story.log.flatMap((t) => t.blocks.map((b) => b.text))]));
+  if (secret.length) stems(parts.filter((p) => !secret.includes(p))).forEach((x) => open.add(x));
+  const telling = new Set(stems(hide).filter((x) => !COMMON_WORDS.has(x) && !open.has(x)));
+  return (text) => stems([text]).some((x) => telling.has(x));
+}
+
+/** The world with the changes made. Works on a copy; both the check and the change use it, so they cannot disagree. */
+function withCheat(world, c) {
+  const w = structuredClone(world);
+  const gone = new Set(c.people_gone.map((x) => idOf(w, x)));
+  w.npcs = w.npcs.filter((n) => !gone.has(n.id));
+  for (const p of c.people_set) {
+    const id = p.id.trim();
+    const old = w.npcs.find((n) => n.id === idOf(w, id));
+    if (!old) { w.npcs.push({ ...p, id, name: p.name.trim(), present: true, hidden: '', cause: 'none', thinks_of_pc: p.wrong_about_pc, remember: [] }); continue; }
+    const seen = ['low', 'middle', 'high'].filter((t) => old.tracesGiven?.includes(t) && old[`trace_${t}`] === p[`trace_${t}`]);
+    Object.assign(old, p, { id: old.id, name: p.name.trim(), tracesGiven: seen });
+  }
+  const removed = new Set(c.facts_removed);
+  w.facts = w.facts.filter((f) => !removed.has(f.id));
+  for (const f of c.facts_set) {
+    const i = w.facts.findIndex((x) => x.id === f.id);
+    if (i < 0) w.facts.push(f); else w.facts[i] = f;
+  }
+  if (c.new_place.length) [w.place] = c.new_place;
+  if (c.new_thread.length) { [w.thread] = c.new_thread; w.stepsDone = []; }
+  w.pc = { ...w.pc, look: c.pc.look.trim() || w.pc.look };
+  moveWorld(w, c);
+  return w;
+}
+
+export function checkCheat(c, last, story) {
+  if (c.verdict === 'only_the_pc') return { errors: [], value: { verdict: c.verdict } };
+  const errors = [];
+  const before = story.world;
+  const pcName = story.setup.name.trim().toLowerCase();
+  const ids = c.people_set.map((p) => p.id.trim().toLowerCase());
+  if (ids.some((i) => !i || ['world', 'body', 'pc'].includes(i)) || new Set(ids).size !== ids.length) errors.push('each character in people_set needs their own id');
+  if (c.people_set.some((p) => !p.look.trim() || !p.truth.trim())) errors.push('each character in people_set needs a look and a truth');
+  if (c.people_set.some((p) => (p.honest ? p.lie : !p.lie))) errors.push('an honest character has lie null, and a lying one has a lie');
+  for (const g of c.people_gone) if (!before.npcs.some((n) => n.id === idOf(before, g))) errors.push(`there is no character called ${g.slice(0, 40)}`);
+  if (c.people_gone.some((g) => ids.includes(idOf(before, g).toLowerCase()))) errors.push('a character cannot be both in people_set and in people_gone');
+  if (c.facts_set.some((f) => !f.id.trim() || !f.truth.trim())) errors.push('each fact needs an id and a truth');
+  if (c.facts_set.some((f) => !f.in_the_open && f.signs.length < 2)) errors.push('each hidden fact needs at least two signs');
+  if (minutes(c.time) === null) errors.push('time must look like "Day 1, 21:00"');
+  if (c.new_place.length > 1 || c.new_place.some((p) => !p.name.trim() || !p.look.trim())) errors.push('new_place holds one place with a name and a look, or nothing');
+  if (c.new_thread.length > 1) errors.push('new_thread holds one thread, or nothing');
+  for (const t of c.new_thread) {
+    if (!t.steps.length || t.steps.length > 4) errors.push('a new thread needs 1 to 4 steps');
+    if (t.steps.some((s) => !s.id.trim() || minutes(s.at) === null) || new Set(t.steps.map((s) => s.id)).size !== t.steps.length) errors.push('each step needs its own id and a time like "Day 1, 21:00"');
+  }
+  if (errors.length) return { errors };
+
+  const w = withCheat(before, c);
+  const names = w.npcs.map((n) => n.name.toLowerCase());
+  if (names.some((n) => !n || n === pcName) || new Set(names).size !== names.length) errors.push("each character needs their own name that isn't the PC's");
+  if (w.npcs.length > 8) errors.push('there can be at most 8 characters');
+  if (w.facts.length > 12) errors.push('there can be at most 12 facts');
+  for (const n of c.npcs) if (!w.npcs.some((x) => x.id === idOf(w, n.id))) errors.push(`npcs names ${n.id.slice(0, 40)}, who is not in the story`);
+
+  const secrets = secretsOf(w);
+  const leaks = leakTest(secrets);
+  const tellsIt = tellsOf(story, c.keep_hidden);
+  const public_ = [...c.new_place.flatMap((p) => [p.name, p.look, ...p.objects]), w.pc.look, w.pc.condition, ...w.pc.items, ...c.people_set.flatMap((p) => [p.name, p.look])];
+  if (public_.some(leaks)) errors.push('the place, the pc or a look repeats a secret, and the player sees those');
+  if (public_.some(tellsIt)) errors.push('the direction is to stay hidden, but the place, the pc or a look gives it away');
+
+  const ctx = { pcName: story.setup.name, npcNames: [...new Set([...before.npcs, ...w.npcs].map((n) => n.name))], openRoll: false };
+  const cleaned = cleanEvents(c.events, { npcs: w.npcs, secrets, last, max: 5, ctx });
+  const events = cleaned.events.filter((e) => !tellsIt(e.text));
+  if (!last) {
+    errors.push(...cleaned.errors);
+    if (events.length < cleaned.events.length) errors.push('the direction is to stay hidden, but an event or a spoken line touches it; show something ordinary instead');
+  }
+  return { errors, value: { ...c, events: events.length ? events : [{ id: 'quiet', actor: 'world', type: 'sense', text: 'A little time passes.' }] } };
+}
+
+/** Make it so. What was there before is kept until the turn is finished, in case the player takes it back. */
+export function applyCheat(story, c) {
+  if (c.verdict === 'only_the_pc') {
+    story.returned = { ...story.turn.input, code: c.verdict };
+    story.turn = null;
+    return;
+  }
+  const { world, attempts } = story;
+  story.world = withCheat(world, c);
+  story.world.quiet = 0;
+  if (c.new_place.length) story.world.since = story.log.length; // what was seen elsewhere is out of sight
+  const changed = new Set([...c.people_set.map((p) => p.id), ...c.people_gone].map((x) => idOf(world, x)));
+  story.attempts = attempts.filter((a) => !changed.has(idOf(world, a.target))); // they are not who they were, so old results don't bind
+  story.turn = { ...story.turn, stage: 'writer', events: c.events, before: { world, attempts } };
 }
 
 /** The Checker may only point at sentences that exist. */
@@ -402,9 +530,18 @@ export function scrub(blocks, bad, story) {
 /** Nothing has been decided yet: no list of results and no GM answer. Says nothing about whether a secret roll was made. */
 export const undecided = (story) => !!story.turn?.input && !story.turn.roll && ['referee', 'gm'].includes(story.turn.stage);
 
+/** Give the words back. A cheat that was made so but never shown is undone too. */
 export function takeBack(story) {
-  story.returned = { text: story.turn.input.text, code: null };
+  if (story.turn.before) Object.assign(story, story.turn.before);
+  story.returned = { ...story.turn.input, code: null };
   story.turn = null;
+}
+
+export const CHEAT_TAG = '[cheat mode] ';
+/** The direction, if the text begins with the typed tag; otherwise null. */
+export function cheatText(text) {
+  const m = /^\s*(?:\[\s*cheat(?:[\s_-]*mode)?\s*\]\s*:?|cheat[\s_-]*mode\s*:)\s*/i.exec(text);
+  return m && text.slice(m[0].length).trim();
 }
 
 /** The player's words for showing. If they typed their own quotation marks, no more are added. */
@@ -434,7 +571,8 @@ export function asText(story) {
   const flush = (upTo) => { while (thoughts.length && thoughts[0].after <= upTo) out.push(`(${story.setup.name} thinks: ${thoughts.shift().text})`, ''); };
   story.log.forEach((t, i) => {
     flush(i);
-    if (t.input) out.push(t.input.kind === 'say' ? `${story.setup.name}: ${inMarks(t.input.text)}` : `> ${t.input.text}`, '');
+    if (isCheat(t.input)) out.push(`[Cheat mode: ${t.input.text}]`, '');
+    else if (t.input) out.push(t.input.kind === 'say' ? `${story.setup.name}: ${inMarks(t.input.text)}` : `> ${t.input.text}`, '');
     if (t.roll) out.push(`[${t.roll.n}: ${t.roll.label}]`, '');
     t.blocks.forEach((b) => out.push(b.kind === 'npc' ? `${b.name}: “${b.text}”` : b.text, ''));
   });

@@ -2,6 +2,8 @@
 // It answers in the same shape as OpenRouter, so it goes through the same client, checks and screens.
 // It recognises some words and otherwise lets the evening go on. No AI is involved.
 
+import { GameError } from './errors.js';
+
 export const DEMO_MODEL = { id: 'demo', name: 'Scripted demo', context: 0, structured: true, reasoning: null, priceIn: 0, priceOut: 0 };
 
 export const DEMO_SETUP = {
@@ -82,6 +84,8 @@ const M = (text) => ['mara', 'speech', text];
 const O = (text) => ['oskar', 'speech', text];
 const MA = (text) => ['mara', 'act', text];
 const OA = (text) => ['oskar', 'act', text];
+const T = (text) => ['tove', 'speech', text];
+const TA = (text) => ['tove', 'act', text];
 
 const STEPS = {
   s1: [W("A boy's face shows at the window, then the light of a lantern being hung on the gate."), M("That's only Harl's lad.")],
@@ -158,6 +162,13 @@ const QUIET_TALK = [
   [O('I had an uncle like that.'), M('Everyone had an uncle like that.')],
   [M("I wouldn't know. I've been in this kitchen since five.")],
   [O('Ask me in the morning.'), B('Your feet have started to thaw, and they ache.')],
+];
+
+// Only once a cheat has brought her in.
+const TOVE = [
+  [T("One box, iron, property of the Aldern ferry company. That's all it says."), M('It says that, does it.')],
+  [T("I'm in no hurry. The road's under water behind me."), O('Told you.')],
+  [T('Is anybody using that cup?')],
 ];
 
 const BED = {
@@ -409,6 +420,13 @@ function referee(d) {
   return out;
 }
 
+function later(time, minutes) {
+  const [day, hour, minute] = time.match(/\d+/g).map(Number);
+  const all = (day * 24 + hour) * 60 + minute + minutes;
+  const two = (n) => String(n).padStart(2, '0');
+  return `Day ${Math.floor(all / 1440)}, ${two(Math.floor(all / 60) % 24)}:${two(all % 60)}`;
+}
+
 function gm(d) {
   const t = said(d.input);
   const say = 'player_says' in d.input;
@@ -443,17 +461,16 @@ function gm(d) {
     events = pick(`bed-${d.lean.lean}`, BED[d.lean.lean]);
   } else {
     const talk = say || /["“]/.test(t);
+    if (talk && /\b(tove|aker|bailiff)\b/i.test(t) && d.characters.some((c) => c.id === 'tove' && c.present)) events = pick('say-tove', TOVE);
     const to = /\b(oskar|lind)\b/i.test(t) ? 'oskar' : 'mara';
     const options = talk ? TALK.filter((x) => !x[2] || x[2] === to).map(([key, match, , list]) => [key, match, list]) : DEEDS;
     for (const [key, match, list] of options) {
-      if (match.test(t)) events = pick(`${talk ? 'say' : 'do'}-${key}`, list, true);
       if (events) break;
+      if (match.test(t)) events = pick(`${talk ? 'say' : 'do'}-${key}`, list, true);
     }
     events ||= talk ? pick('quiet-say', QUIET_TALK) : pick('quiet-do', QUIET_DEEDS);
   }
-  const at = /(\d+):(\d+)/.exec(d.time);
-  const mins = +at[1] * 60 + +at[2] + 4;
-  const time = `Day 1, ${Math.min(23, Math.floor(mins / 60))}:${String(mins >= 1440 ? 59 : mins % 60).padStart(2, '0')}`;
+  const time = later(d.time, 4);
   const due = d.rolled?.harm === 'death' ? [] : d.steps_due.map((s) => s.id).slice(0, 1);
   const extra = due.flatMap((s) => STEPS[s]);
   const all = [...events.slice(0, 5 - extra.length), ...extra];
@@ -468,6 +485,71 @@ function gm(d) {
     pc: { condition, items, dead: d.rolled?.harm === 'death' },
     scene: 'The kitchen, with everyone still in it.', something_changed: true,
   };
+}
+
+// ---- Cheat mode ----
+
+const TOVE_AKER = {
+  id: 'tove', name: 'Tove Aker', look: 'A narrow woman of about sixty in a black oilskin, with a satchel buckled under it.', honest: true,
+  wants: 'To find the ferry company box, write it down and sleep indoors.', should: 'She should not take a drink from anyone on her list.', pressure: 'Reads the paper out again, more slowly.',
+  knows: ['The company owes eleven people (she has the list)', 'A box was not in the office when they opened it (she was there)'], wrong_about_pc: 'Takes Ilse for a daughter of the house, because she is by the stove.',
+  truth: 'The court sent her for the box. Nobody told her where it is.', lie: null, voice: 'Polite and exact. Says the office, never I, when it is about work.', quirks: ['dries her spectacles on whatever is nearest', 'asks for a chair before anything else', 'writes the time down'],
+  trace_low: 'Tove Aker dries her spectacles on the tablecloth and holds them up to the lamp.', trace_middle: 'Tove Aker has eaten all of her bread and folded the cloth around nothing.', trace_high: 'There is a line in Tove Aker’s notebook that has been written twice.',
+  plan: 'Look at every room once she is dry.', next: { at: 'Day 1, 22:10', action: 'Ask to see the back room.' }, ties: 'A stranger to the PC. Has met Mara once, at the mill.',
+};
+const FAMILY = 'grandmother|grandfather|stepmother|stepfather|mother|father|sister|brother|aunt|uncle|cousin|niece|nephew|daughter|son|wife|husband|friend|neighbour|godmother|godfather';
+const ASKS_PC = /\b(?:make|have|let)\s+(?:me|ilse)\s+(?:say|tell|ask|think|feel|want|believe|apologi[sz]e|decide|love|hate|trust|forgive|agree|cry|smile|nod)\b|^(?:i|ilse)\s+(?:says?|thinks?|feels?|decides?|apologi[sz]es?)\b/i;
+
+/** A few directions, answered by hand. Anything else is honestly turned down. */
+function cheat(d) {
+  const t = d.cheat_direction;
+  const n = d.marks.length + 1;
+  const { look, condition, items } = d.pc;
+  const done = (events, over = {}) => ({
+    verdict: 'done', keep_hidden: false, time: later(d.time, 2), new_place: [], pc: { look, condition, items },
+    facts_set: [], facts_removed: [], people_set: [], people_gone: [], npcs: [], new_thread: [], steps_done: [],
+    events: events.map(([actor, type, text], i) => ({ id: `c${n}.${i + 1}`, actor, type, text })),
+    new_marks: [`cheat#${n}`], used_marks: [], scene: d.scene, ...over,
+  });
+  if (ASKS_PC.test(t)) return done([], { verdict: 'only_the_pc' });
+
+  if (/\b(?:morning|dawn|daybreak|tomorrow|next day)\b/i.test(t)) {
+    const [day, hour] = d.time.match(/\d+/g).map(Number);
+    return done([
+      W('Grey light comes in at the kitchen window. The rain has stopped, and the river is still loud past the yard wall.'),
+      MA('Mara rakes out the stove and lays new sticks.'), O("My sock's dry."), B('Your neck is stiff down one side, and your cuffs have dried hard.'),
+    ], {
+      time: `Day ${hour < 6 ? day : day + 1}, 06:40`, steps_done: d.thread.steps.map((s) => s.id), pc: { look: look.replace('soaked', 'creased'), condition: 'Dry, and stiff from the night.', items },
+      facts_set: [{ id: 'f3', truth: 'Harl came with a cart in the night and has not paid for the strongbox yet.', known_by: ['mara'], signs: ['cart tracks in the yard mud', 'the good lamp is back on its hook'], in_the_open: false }],
+      scene: 'The kitchen, early, with the stove being lit.',
+    });
+  }
+
+  const who = /\boskar\b/i.test(t) ? 'oskar' : /\bmara\b/i.test(t) ? 'mara' : null;
+  const tie = new RegExp(`\\b(?:my|ilse['’]?s)\\s+(?:\\p{L}+\\s+)?(${FAMILY})\\b`, 'iu').exec(t)?.[1].toLowerCase();
+  if (who && tie) {
+    const secret = /\bsecret(?:ly)?\b|\bnobody knows\b|\bwithout (?:me|anyone) knowing\b|\bhidden\b/i.test(t);
+    const { hidden, cause, present, thinks_of_pc: _, remember, tracesGiven, ...person } = d.characters.find((c) => c.id === who);
+    const name = person.name.split(' ')[0];
+    const truth = `${person.name} is the ${tie} of ${d.character.name}.`;
+    const quiet = { mara: [W('The kettle lid lifts and drops back.'), MA('Mara moves the kettle off the heat with a cloth.')], oskar: [OA('Oskar turns the sock over and hangs it back up.')] };
+    const known = { mara: [M("You might have written first. I'd have kept the good bread back."), MA('Mara gets the blue bowl down from the top shelf.')], oskar: [OA('Oskar shoves his coat along the bench to make a space.'), O("You've not changed. You were always wet.")] };
+    return done((secret ? quiet : known)[who], {
+      keep_hidden: secret,
+      facts_set: [{ id: 'tie', truth, known_by: [who], signs: ['a pencilled name inside a cupboard door', `${name} knows how the coat fastens`], in_the_open: !secret }],
+      people_set: [{ ...person, knows: [...person.knows, truth], ties: `${truth} ${secret ? 'Has told nobody.' : 'They both know it.'}`, wrong_about_pc: secret ? person.wrong_about_pc : 'Thinks she has come to stay.' }],
+      npcs: [{ id: who, hidden: secret ? 'Knows that this is family and has not said so.' : 'Is glad to see family, and worried about the beds.', cause: secret ? 'fear' : 'none', present: true, plan: person.plan, next: person.next, thinks_of_pc: 'Family.', remember: [] }],
+    });
+  }
+
+  if (/\b(?:bailiff|officer|constable|stranger|visitor|guest|someone|somebody)\b/i.test(t) && /\b(?:arriv\w*|com(?:e|es|ing)|turn\w*|show\w*|knock\w*|walk\w*|enter\w*|visit\w*|appear\w*|bring|here)\b/i.test(t)) {
+    if (d.characters.some((c) => c.id === 'tove')) return done([TA('Tove Aker comes back in from the yard and wipes her boots twice.'), T("It's no better out there.")]);
+    return done([
+      W('Somebody knocks at the yard door, twice, and then opens it.'), TA('Tove Aker stands on the mat in a black oilskin and lets the water run off her.'),
+      T("Bailiff's office. I'm looking for a Mrs Fenn, and the office would like to do it sitting down."), M("It's Fenn. There's no Mrs."),
+    ], { people_set: [TOVE_AKER], scene: 'The kitchen, with Tove Aker on the mat.' });
+  }
+  throw new GameError('demo');
 }
 
 /** The scripted events are already written as prose, so the writer only sorts them into blocks. */
@@ -487,7 +569,7 @@ function writer(d) {
 /** The scripted lines were checked by hand, so the demo's Checker has nothing to report. */
 const checker = () => ({ bad: [] });
 
-const ANSWERS = { world: () => WORLD, referee, gm, writer, checker };
+const ANSWERS = { world: () => WORLD, referee, gm, cheat, writer, checker };
 
 export function demoAnswer(role, data) { return ANSWERS[role](data); }
 

@@ -6,7 +6,7 @@ import { createClient, pickModel, reasoningFor } from '../js/openrouter.js';
 import { bluntProblem, leakTest, sentenceProblem, splitSentences, spokenOnly, withoutBad } from '../js/pcrule.js';
 import { conform, parseReply } from '../js/reply.js';
 import { PROMPTS, SCHEMAS } from '../js/prompts.js';
-import { applyWorld, assemble, asText, checkGm, checkReferee, checkWorld, minutes, newStory, playerWords } from '../js/state.js';
+import { applyWorld, assemble, asText, cheatText, checkCheat, checkGm, checkReferee, checkWorld, minutes, newStory, playerWords } from '../js/state.js';
 import { createStore } from '../js/storage.js';
 import { createApp } from '../js/ui/app.js';
 import { countText, priceText, waiting } from '../js/ui/words.js';
@@ -1128,7 +1128,7 @@ group('Titles, Back and quotation marks', () => {
   test('Back closes a menu page, then the menu', async () => {
     const g = await appGame();
     const box = () => g.root.querySelector('[role=dialog]');
-    g.root.querySelector('button[aria-label="Menu"], .menu-button, header button').click();
+    g.tap('Menu');
     ok(box(), 'the menu did not open');
     const top = box().textContent;
     g.tap('Text size');
@@ -1161,6 +1161,393 @@ group('Titles, Back and quotation marks', () => {
     const text = asText(g.app.play.engine.story);
     for (const t of [page1, text]) { ok(!/["“”]{2}/.test(t), t); ok(t.includes('“Good evening.”') && t.includes('“Mara,” I say, “is there soup?”'), t); }
     g.done();
+  });
+});
+
+// ---- Cheat mode ----
+
+const cheatAnswer = (over = {}) => ({
+  verdict: 'done', keep_hidden: false, time: 'Day 1, 21:06', new_place: [], pc: { look: 'Soaked.', condition: 'Wet.', items: ['bag'] },
+  facts_set: [], facts_removed: [], people_set: [], people_gone: [], npcs: [], new_thread: [], steps_done: [],
+  events: [{ id: 'c1', actor: 'world', type: 'sense', text: 'A cart stops in the lane.' }], new_marks: [], used_marks: [], scene: '', ...over,
+});
+const person = (over = {}) => ({
+  id: 'jon', name: 'Jon Vale', look: 'A tall man in a grey coat.', honest: true, wants: 'His cart back.', should: 'Go home.', pressure: 'Shouts.', knows: [], wrong_about_pc: 'Takes her for the cook.',
+  truth: 'He sold the cart himself.', lie: null, voice: 'Loud.', quirks: [], trace_low: 'There is mud on one knee.', trace_middle: 'He counts the coats.', trace_high: 'His purse is full.', plan: 'Search.', next: { at: 'Day 1, 21:30', action: 'Search the yard.' }, ties: 'A stranger.', ...over,
+});
+const cheatStory = (text = 'Something happens', change = () => {}) => {
+  const s = newStory({ id: 'x', setup: { ...DEMO_SETUP }, model: DEMO_MODEL, now: 1 });
+  applyWorld(s, world());
+  s.log.push({ id: 0, input: null, roll: null, blocks: [{ kind: 'narrator', text: 'The lamp smokes.' }] });
+  s.turn = { id: 1, stage: 'cheat', input: { kind: 'cheat', text } };
+  change(s);
+  return s;
+};
+
+group('Cheat mode: what it does', () => {
+  test('a direction goes to its own call: no referee, no gamemaster turn and no dice', async () => {
+    let thrown = 0;
+    const g = await game({ roll: () => { thrown += 1; return 10; }, script: { cheat: [cheatAnswer()] } });
+    const before = g.net.log.length;
+    await g.play('cheat', 'Have a cart stop outside');
+    ok(!g.e.error, g.e.error?.kind);
+    eq(g.net.log.slice(before).map((x) => x.role), ['cheat', 'writer', 'checker']);
+    eq(thrown, 0);
+    eq(g.e.story.log.at(-1).input, { kind: 'cheat', text: 'Have a cart stop outside' });
+    eq(g.e.story.log.at(-1).roll ?? null, null);
+    eq(g.e.story.turn, null);
+  });
+  test('the direction never reaches the Referee, or the Writer now or later, but the gamemaster keeps it', async () => {
+    const secret = 'The heron brooch is worthless';
+    const g = await game({ script: { cheat: [cheatAnswer()] } });
+    await g.play('cheat', secret);
+    for (let i = 0; i < 14; i += 1) await g.play(i % 2 ? 'say' : 'do', i % 2 ? 'Good evening.' : 'wait');
+    ok(!g.e.error, g.e.error?.kind);
+    const told = (role) => g.net.log.filter((x) => x.role === role && x.body.includes('heron brooch')).length;
+    eq([told('referee'), told('writer')], [0, 0]);
+    eq([told('cheat'), told('checker')], [1, 1], 'the call itself, and the Checker for that turn');
+    eq(told('gm'), 14, 'every later gamemaster call');
+    const last = g.net.log.findLast((x) => x.role === 'gm').data;
+    eq(last.older_directions, [secret], 'kept after it is out of recent_turns');
+  });
+  test('it is given everything the gamemaster sees, and thoughts stay private', async () => {
+    const g = await game({ script: { cheat: [cheatAnswer()] } });
+    g.e.think('I trust the kettle more than Mara');
+    await g.play('do', 'wait');
+    await g.play('cheat', 'Have a cart stop outside');
+    const of = (role) => g.net.log.findLast((x) => x.role === role);
+    const gmKeys = Object.keys(of('gm').data).filter((k) => !['input', 'READING', 'lean', 'rolled', 'cost_of_trying_again'].includes(k));
+    for (const k of gmKeys) ok(k in of('cheat').data, `${k} is missing`);
+    eq(of('cheat').data.cheat_direction, 'Have a cart stop outside');
+    ok(!g.net.log.some((x) => x.body.includes('trust the kettle')));
+  });
+  test('changed, added and removed facts stick, for the next turn and after a reload', async () => {
+    const [first, second] = world().facts;
+    const g = await game({ script: { cheat: [cheatAnswer({
+      facts_set: [{ ...first, truth: 'The box holds only stones.', in_the_open: false }, { id: 'new', truth: 'The mill burned down last year.', known_by: ['mara'], signs: ['soot', 'a black beam'], in_the_open: false }],
+      facts_removed: [second.id],
+    })] } });
+    await g.play('cheat', 'The box holds stones and the mill burned');
+    const again = await g.reload();
+    await again.play('do', 'wait');
+    const facts = again.net.log.findLast((x) => x.role === 'gm').data.facts;
+    eq(facts.find((f) => f.id === first.id).truth, 'The box holds only stones.');
+    ok(facts.some((f) => f.id === 'new'));
+    ok(!facts.some((f) => f.id === second.id));
+  });
+  test('people can come, change and leave for good', async () => {
+    const mara = world().npcs.find((n) => n.id === 'mara');
+    const g = await game({ script: { cheat: [
+      cheatAnswer({ people_set: [person(), { ...mara, honest: true, lie: null, truth: 'She has nothing to hide.', ties: 'The aunt of the PC.' }], events: [{ id: 'c1', actor: 'jon', type: 'speech', text: 'Whose cart is that?' }] }),
+      cheatAnswer({ people_gone: ['oskar'], npcs: [{ id: 'jon', hidden: '', cause: 'none', present: false, plan: '', next: { at: 'Day 1, 22:00', action: '' }, thinks_of_pc: '', remember: [] }] }),
+    ] } });
+    await g.play('cheat', 'A man called Jon walks in, and Mara is my aunt and honest');
+    ok(!g.e.error, g.e.error?.kind);
+    eq(g.e.story.log.at(-1).blocks.at(-1), { kind: 'npc', name: 'Jon Vale', text: 'Whose cart is that?' });
+    const now = () => g.e.story.world.npcs;
+    eq([now().find((n) => n.id === 'mara').honest, now().find((n) => n.id === 'mara').lie, now().find((n) => n.id === 'mara').ties], [true, null, 'The aunt of the PC.']);
+    ok(Array.isArray(now().find((n) => n.id === 'mara').remember), 'her memory was lost');
+    await g.play('cheat', 'Oskar is gone for good');
+    eq(now().map((n) => n.id).includes('oskar'), false);
+    eq(now().find((n) => n.id === 'jon').present, false);
+  });
+  test('the place, the time and the thread can change', async () => {
+    const thread = { question: 'Who took the cart?', steps: [{ id: 't1', at: 'Day 2, 09:00', event: 'The cart is found.', stops_if: '' }], ends_when: 'It is found.' };
+    const g = await game({ script: { cheat: [cheatAnswer({ time: 'Day 2, 07:00', new_place: [{ name: 'The yard', look: 'Mud and a pump.', objects: ['pump'] }], new_thread: [thread] })] } });
+    await g.play('cheat', 'It is morning and we are in the yard');
+    const w = g.e.story.world;
+    eq([w.time, w.place.name, w.thread.question, w.stepsDone], ['Day 2, 07:00', 'The yard', 'Who took the cart?', []]);
+  });
+  test('an answer that breaks the story is sent back once, then refused, and changes nothing', async () => {
+    const wrong = [
+      { time: 'later' }, { people_gone: ['nobody'] }, { people_set: [person({ name: DEMO_SETUP.name })] }, { people_set: [person({ id: 'world' })] }, { people_set: [person(), person({ name: 'Other' })] },
+      { people_set: [person({ honest: false })] }, { people_set: [person({ lie: 'It was stolen.' })] }, { facts_set: [{ id: 'z', truth: 'A thing.', known_by: [], signs: [], in_the_open: false }] },
+      { new_thread: [{ question: 'x', steps: [], ends_when: 'x' }] }, { new_place: [{ name: '', look: 'x', objects: [] }] },
+    ];
+    for (const w of wrong) ok(checkCheat(cheatAnswer(w), true, cheatStory()).errors.length, JSON.stringify(w));
+    eq(checkCheat(cheatAnswer({ people_set: [person()] }), false, cheatStory()).errors, []);
+    const g = await game({ script: { cheat: [cheatAnswer({ time: 'later' }), cheatAnswer({ time: 'later' })] } });
+    const old = JSON.stringify(g.e.story.world);
+    await g.play('cheat', 'Skip ahead');
+    eq([g.e.error.kind, g.net.count('cheat')], ['unusable', 2]);
+    eq(JSON.stringify(g.e.story.world), old);
+  });
+  test('a malformed, empty, cut-off or refused answer loses nothing', async () => {
+    for (const a of ['', '{"verdict": "done"', 'not json', "I'm sorry, I can't help with that.", reply('{', 'length')]) {
+      const again = a instanceof Response ? reply('{', 'length') : a;
+      const g = await game({ script: { cheat: [a, again] } });
+      await g.play('cheat', 'Skip ahead');
+      ok(g.e.error, 'no error');
+      eq(g.e.story.turn.input.text, 'Skip ahead');
+      eq(g.e.canTakeBack, true);
+    }
+  });
+});
+
+group('Cheat mode: secrets and the PC', () => {
+  const event = (text, over = {}) => ({ id: 'c1', actor: 'world', type: 'sense', text, ...over });
+  test('a hidden change shows nothing of it', () => {
+    const c = cheatAnswer({ keep_hidden: true, events: [event('Mara has the eyes of an aunt.'), event('The kettle ticks.', { id: 'c2' })] });
+    const s = cheatStory('Mara is secretly my aunt');
+    ok(checkCheat(c, false, s).errors.some((e) => e.includes('hidden')));
+    eq(checkCheat(c, true, s).value.events.map((e) => e.text), ['The kettle ticks.']);
+    eq(checkCheat({ ...c, keep_hidden: false }, true, s).value.events.length, 1, 'the word secretly is enough');
+    ok(checkCheat({ ...c, events: [event('The kettle ticks.')], pc: { ...c.pc, look: "The aunt's niece, soaked." } }, true, s).errors.length, 'the PC line gave it away');
+  });
+  test('if nothing can be shown, the page gets a neutral beat', () => {
+    const c = cheatAnswer({ events: [event('Your aunt looks up.')] });
+    eq(checkCheat(c, true, cheatStory('Mara is secretly my aunt')).value.events.map((e) => e.text), ['A little time passes.']);
+  });
+  test('a half-hidden direction still shows its open half', () => {
+    const s = cheatStory('Have a stranger arrive, who is secretly my uncle');
+    const c = cheatAnswer({ events: [event('A stranger arrives at the door.')] });
+    eq(checkCheat(c, false, s).errors, []);
+    ok(checkCheat(cheatAnswer({ events: [event('A stranger arrives, an uncle by the look of him.')] }), false, s).errors.length);
+  });
+  test('a secret fact cannot be shown, until it is in the open', () => {
+    const truth = 'The strongbox was buried under the ferry landing by Harl.';
+    const fact = (open) => [{ id: 'z', truth, known_by: [], signs: ['mud', 'a spade'], in_the_open: open }];
+    const events = [event(truth)];
+    ok(checkCheat(cheatAnswer({ facts_set: fact(false), events }), false, cheatStory()).errors.length);
+    eq(checkCheat(cheatAnswer({ facts_set: fact(true), events }), false, cheatStory()).errors, []);
+  });
+  test("the PC's words, thoughts, feelings and choices are still thrown out", async () => {
+    const g = await game({ script: { cheat: [cheatAnswer()], writer: [page('A cart stops in the lane. You decide to run.'), page('A cart stops in the lane. You feel ashamed.')] } });
+    g.net.script.writer = [{ blocks: [{ kind: 'narrator', ref: null, text: 'A cart stops in the lane. You decide to run.' }] }, { blocks: [{ kind: 'narrator', ref: null, text: 'A cart stops in the lane. You decide to run.' }] }];
+    await g.play('cheat', 'A cart stops, and I decide to run');
+    ok(!g.e.error, g.e.error?.kind);
+    eq(g.e.story.log.at(-1).blocks.map((b) => b.text), ['A cart stops in the lane.']);
+  });
+  test('the Checker is told it was a cheat, and its word counts', async () => {
+    const g = await game({ script: { cheat: [cheatAnswer()] } });
+    const bad = { bad: [{ n: 2, why: 'pc_action' }] };
+    const text = { blocks: [{ kind: 'narrator', ref: null, text: 'A cart stops in the lane. The two of you walk to the docks.' }] };
+    Object.assign(g.net.script, { writer: [text, copy(text)], checker: [bad, copy(bad)] });
+    await g.play('cheat', 'We walk to the docks');
+    const seen = g.net.log.findLast((x) => x.role === 'checker').data;
+    eq([seen.cheat_direction, seen.input], ['We walk to the docks', undefined]);
+    eq(g.e.story.log.at(-1).blocks.map((b) => b.text), ['A cart stops in the lane.']);
+  });
+  test('what the player states about the PC may be shown', () => {
+    for (const s of ['You are in the cellar.', 'Your left arm is broken.', 'The brass key is in your coat pocket.', 'You are lying on the kitchen floor.']) eq(bluntProblem(s, PC), null, s);
+  });
+  test('the prompts carry the rules', () => {
+    for (const t of ['only_the_pc', 'Never add words, thoughts, feelings or choices', 'Nobody in the story knows', 'have someone confess out of nowhere', 'outranks']) ok(PROMPTS.cheat.includes(t), t);
+    ok(PROMPTS.checker.includes('cheat_direction'));
+    ok(PROMPTS.gm.includes('older_directions'));
+  });
+  test('a direction only about the PC is handed back, with a plain message', async () => {
+    const g = await appGame();
+    g.tap('Cheat mode');
+    await g.send('Make it happen', 'Make me apologise to Mara');
+    const s = g.app.play.engine.story;
+    eq([s.turn, s.log.length], [null, 1]);
+    eq(g.root.querySelector('.dock textarea').value, 'Make me apologise to Mara');
+    ok(g.find('Make it happen'), 'it came back as something the PC does');
+    ok(g.root.querySelector('.notice').textContent.startsWith("Cheat mode can't write what"));
+    g.done();
+  });
+});
+
+group('Cheat mode: the tag, the switch and taking back', () => {
+  test('reads the typed tag, any case, only at the start', () => {
+    for (const t of ['[cheat mode] Rain stops', '[CHEAT] Rain stops', 'cheat mode: Rain stops', 'CheatMode: Rain stops', '[cheatmode]Rain stops', '  [Cheat Mode]: Rain stops', 'Cheat mode : Rain stops']) eq(cheatText(t), 'Rain stops', t);
+    for (const t of ['I cheat at cards', 'cheat: him at cards', 'I say cheat mode: off', 'Cheat mode is odd', '[cheater] x']) eq(cheatText(t), null, t);
+  });
+  test('a tagged Say or Do is a cheat with the tag removed; a tagged thought is still a thought', async () => {
+    for (const kind of ['say', 'do']) {
+      const g = await game({ script: { cheat: [cheatAnswer()] } });
+      await g.play(kind, '[Cheat mode] Have a cart stop outside');
+      eq(g.e.story.log.at(-1).input, { kind: 'cheat', text: 'Have a cart stop outside' });
+      eq(g.net.count('referee'), 0);
+      g.e.think('[cheat] just a thought');
+      eq(g.e.story.thoughts[0].text, '[cheat] just a thought');
+      eq(g.e.submit(kind, '[cheat]'), false);
+    }
+  });
+  test('it is easy to see, turns off after one use, and leaves the text alone when switched', async () => {
+    const g = await appGame();
+    const dock = g.root.querySelector('.dock');
+    const plain = getComputedStyle(dock).backgroundColor;
+    g.type('Have the bailiff arrive tonight');
+    g.tap('Cheat mode');
+    ok(dock.textContent.includes('Tell the gamemaster what should happen'));
+    ok(getComputedStyle(dock).backgroundColor !== plain, 'the dock looks the same');
+    eq(g.root.querySelector('.cheat-switch').getAttribute('aria-pressed'), 'true');
+    eq([g.find('Do it'), g.find('Say it'), g.find('Think it')], [undefined, undefined, undefined]);
+    g.tap('Leave cheat mode');
+    eq(g.root.querySelector('textarea').value, 'Have the bailiff arrive tonight');
+    ok(g.find('Do it'));
+    g.tap('Cheat mode');
+    await g.send('Make it happen', 'Have the bailiff arrive tonight');
+    ok(g.find('Do it') && !g.find('Make it happen'), 'still on');
+    eq(getComputedStyle(dock).backgroundColor, plain);
+    g.done();
+  });
+  test('only the tag, sent, switches the mode on', async () => {
+    const g = await appGame();
+    g.type('[cheat mode]');
+    g.tap('Say it');
+    ok(g.find('Make it happen'));
+    eq(g.app.play.engine.held, null);
+    g.done();
+  });
+  test('Back leaves cheat mode, not the game', async () => {
+    const g = await appGame();
+    g.tap('Cheat mode');
+    await new Promise((r) => { addEventListener('popstate', () => setTimeout(r, 20), { once: true }); history.back(); });
+    ok(g.app.play && g.find('Do it'));
+    g.done();
+  });
+  test('Undo brings the direction back into cheat mode', async () => {
+    const g = await appGame({ holdMs: 60000 });
+    const calls = g.net.log.length;
+    g.tap('Cheat mode');
+    g.type('Mara is secretly my aunt');
+    g.tap('Make it happen');
+    g.tap('Undo');
+    eq(g.root.querySelector('textarea').value, 'Mara is secretly my aunt');
+    ok(g.find('Make it happen'));
+    eq(g.net.log.length, calls);
+    g.done();
+  });
+  test('an unsent direction is still a direction after a reload', async () => {
+    const g = await appGame();
+    g.tap('Cheat mode');
+    g.type('Mara is secretly my aunt');
+    g.app.close();
+    g.root.remove();
+    const again = await appGame({ storage: g.storage, start: false });
+    const b = [...again.root.querySelectorAll('button')].find((x) => /^Continue/.test(x.textContent));
+    b?.click();
+    await until(() => again.app.play);
+    eq(again.root.querySelector('.dock textarea').value, 'Mara is secretly my aunt');
+    ok(again.find('Make it happen'));
+    again.done();
+  });
+  test('it cannot be used while a roll waits, or after death', async () => {
+    const g = await appGame({ script: { referee: [punch()] } });
+    await g.send('Do it', 'punch him');
+    const e = g.app.play.engine;
+    eq([e.submit('cheat', 'I win'), e.submit('do', '[cheat] I win')], [false, false], 'during a roll');
+    eq(g.root.querySelector('.cheat-switch').disabled, true);
+    g.done();
+    const d = await game();
+    const dead = await d.reload({ open: false, story: { ...copy(d.e.story), dead: true } });
+    eq([dead.e.submit('cheat', 'I live'), dead.e.submit('say', 'cheat mode: I live')], [false, false], 'after death');
+  });
+  test('a failed cheat can be taken back, whatever went wrong', async () => {
+    for (const fault of [http(401), http(402), new TypeError('no net'), "I'm sorry, I can't help with that."]) {
+      const g = await appGame();
+      g.net.script.cheat = typeof fault === 'string' ? [fault, fault] : fault instanceof Response ? [fault] : [fault, fault, fault, fault];
+      const old = JSON.stringify(g.app.play.engine.story.world);
+      g.tap('Cheat mode');
+      await g.send('Make it happen', 'Skip to the morning');
+      g.tap('Take it back');
+      eq(g.root.querySelector('.dock textarea').value, 'Skip to the morning');
+      ok(g.find('Make it happen'));
+      eq(JSON.stringify(g.app.play.engine.story.world), old);
+      g.done();
+    }
+  });
+  test('taking back a cheat that was made so but never shown undoes it', async () => {
+    const g = await game({ script: { cheat: [cheatAnswer({ time: 'Day 9, 09:00', facts_removed: ['f1'], people_gone: ['oskar'] })] } });
+    const old = JSON.stringify([g.e.story.world, g.e.story.attempts]);
+    g.net.script.writer = [http(401)];
+    await g.play('cheat', 'Skip ahead');
+    eq(g.e.story.world.time, 'Day 9, 09:00');
+    const again = await g.reload({ open: false });
+    again.net.script.writer = [http(401)];
+    await again.e.run();
+    ok(again.e.takeBack(), 'not offered');
+    eq(JSON.stringify([again.e.story.world, again.e.story.attempts]), old);
+    eq(again.e.takeReturned().kind, 'cheat');
+  });
+  test('it is labelled in the story and in the download', async () => {
+    const g = await appGame();
+    g.tap('Cheat mode');
+    await g.send('Make it happen', 'Have the bailiff arrive tonight');
+    const node = g.root.querySelector('.story .cheat');
+    eq(node.textContent, 'Cheat mode Have the bailiff arrive tonight');
+    ok(asText(g.app.play.engine.story).includes('[Cheat mode: Have the bailiff arrive tonight]'));
+    g.done();
+  });
+  test('the switch and the cheat dock fit a 360-wide phone', async () => {
+    const g = await appGame();
+    g.root.style.width = '360px';
+    g.tap('Cheat mode');
+    for (const b of g.root.querySelectorAll('button')) if (b.offsetParent) {
+      const r = b.getBoundingClientRect(); const box = g.root.getBoundingClientRect();
+      ok(r.right <= box.right + 0.5 && r.left >= box.left - 0.5, `${b.textContent} sticks out`);
+      ok(r.height >= 44, `${b.textContent} is ${r.height}px high`);
+    }
+    eq(g.find('Leave cheat mode').offsetTop, g.find('Make it happen').offsetTop, 'the buttons are on two rows');
+    g.done();
+  });
+});
+
+group('Cheat mode in the scripted demo', () => {
+  const cheat = async (g, text) => { const n = g.net.log.length; await g.play('cheat', text); ok(!g.e.error, `${text}: ${g.e.error?.kind}`); eq(g.net.log.length - n, 3, `calls for ${text}`); return g.e.story.log.at(-1).blocks.map((b) => b.text).join(' '); };
+  test('someone arrives, and can be talked to', async () => {
+    const g = await game();
+    ok((await cheat(g, 'Have the bailiff arrive tonight.')).includes('Tove Aker'));
+    await g.play('say', 'Bailiff, what do you want?');
+    ok(g.e.story.log.at(-1).blocks.some((b) => b.name === 'Tove Aker'));
+    await cheat(g, 'Someone knocks and comes in');
+  });
+  test('the morning comes, and the day stays changed', async () => {
+    const g = await game();
+    await cheat(g, 'Skip to the morning');
+    await g.play('do', 'wait');
+    ok(g.e.story.world.time.startsWith('Day 2, 06:'), g.e.story.world.time);
+    await cheat(g, 'Skip to the next morning');
+    ok(g.e.story.world.time.startsWith('Day 3'));
+  });
+  test('a hidden change is kept and not shown', async () => {
+    const g = await game();
+    for (const t of ['Mara is secretly my aunt', 'Oskar is secretly my cousin']) ok(!/aunt|cousin|famil|secret/i.test(await cheat(g, t)));
+    ok(g.e.story.world.npcs.find((n) => n.id === 'mara').ties.includes('aunt'));
+  });
+  test('a changed relationship is shown', async () => {
+    const g = await game();
+    await cheat(g, 'Make Oskar my cousin.');
+    ok(g.e.story.world.facts.some((f) => f.truth.includes('cousin') && f.in_the_open));
+    await cheat(g, 'Mara is my mother');
+    await g.play('say', 'Hello, Oskar.');
+    ok(!g.e.error);
+  });
+  test('anything else is honestly turned down, and can be taken back', async () => {
+    const g = await appGame();
+    g.tap('Cheat mode');
+    await g.send('Make it happen', 'A dragon eats the ferry');
+    ok(g.root.querySelector('.error').textContent.includes("The scripted demo can't do that one"));
+    g.tap('Take it back');
+    eq(g.root.querySelector('.dock textarea').value, 'A dragon eats the ferry');
+    g.done();
+  });
+});
+
+// ---- On the web ----
+
+group('Ready to be hosted in a folder', () => {
+  const get = async (path) => { const r = await fetch(path); ok(r.ok, `${path} is missing`); return r; };
+  test('the page has a policy, no referrer, a title, a description and only relative paths', async () => {
+    const html = new DOMParser().parseFromString(await (await get('../index.html')).text(), 'text/html');
+    const csp = html.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+    for (const p of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self' https://openrouter.ai", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "manifest-src 'self'"]) ok(csp.includes(p), p);
+    ok(!csp.includes('unsafe'));
+    eq(html.querySelector('meta[name=referrer]').content, 'no-referrer');
+    ok(html.title && html.querySelector('meta[name=description]').content);
+    for (const x of html.querySelectorAll('[src], [href]')) {
+      const url = x.getAttribute('src') || x.getAttribute('href');
+      ok(!/^(\/|[a-z]+:)/i.test(url), `${url} is not relative`);
+      await get(`../${url}`);
+    }
+  });
+  test('the manifest works from any folder and its icons exist', async () => {
+    const m = await (await get('../manifest.webmanifest')).json();
+    eq([m.start_url, m.scope, m.display], ['./', './', 'standalone']);
+    for (const i of m.icons) { ok(!i.src.startsWith('/')); await get(`../${i.src}`); }
   });
 });
 
