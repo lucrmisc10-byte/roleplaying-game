@@ -1,6 +1,6 @@
 // The story as data, and every change a turn may make to it. No model calls, no storage, no page.
-import { bandFor, bandProblems, leanFor, readTier, rollTextProblem } from './dice.js';
-import { badSentences, leakTest, withoutBad } from './pcrule.js';
+import { bandFor, bandProblems, goodNumbers, leanFor, readTier, rollTextProblem } from './dice.js';
+import { badSentences, bluntProblem, leakTest, spokenOnly, splitSentences, withoutBad } from './pcrule.js';
 
 const RECENT = { referee: 4, gm: 12, writer: 4 };
 const MEMORIES = 12;
@@ -42,6 +42,12 @@ const shown = (log, n) => log.slice(-n).map((t) => ({
   shown: t.blocks.map((b) => ({ voice: b.kind === 'npc' ? b.name : b.kind, text: b.text })),
 }));
 const present = (w) => w.npcs.filter((n) => n.present);
+const idOf = (w, who) => { const t = (who || '').trim().toLowerCase(); return w.npcs.find((n) => [n.id.toLowerCase(), n.name.toLowerCase()].includes(t))?.id || t; };
+/** The earlier open attempt that this one repeats. */
+function lastAttempt(story, r) {
+  const same = story.attempts.filter((a) => a.good !== undefined && idOf(story.world, a.target) === idOf(story.world, r.target));
+  return same.findLast((a) => a.attempt === r.attempt) || same.at(-1) || null;
+}
 const sheet = (s) => ({ name: s.name, body: s.body, skills: s.skills, habits: s.habits });
 
 /** Text the player can see right now. Only this can show a danger that may kill. */
@@ -61,7 +67,7 @@ export const requestData = {
     place: m.world.place,
     present: present(m.world).map((n) => ({ id: n.id, name: n.name, look: n.look })),
     recent_turns: shown(m.log, RECENT.referee),
-    earlier_attempts: m.attempts.map((a) => ({ ...typed(a.input), kind: a.kind, target: a.target, attempt: a.attempt, ...(a.result && { result: a.result }) })),
+    earlier_attempts: m.attempts.map((a) => ({ ...typed(a.input), kind: a.kind, target: a.target, attempt: a.attempt, ...(a.result && { result: a.result, good_numbers: a.good }) })),
     input: typed(m.turn.input),
   }),
   gm: (m) => {
@@ -97,6 +103,13 @@ export const requestData = {
       events: turn.events.map((e) => ({ id: e.id, actor: names[e.actor] || e.actor, type: e.type, text: e.text })),
     };
   },
+  /** No secrets, no thoughts, and nothing about how a secret roll went. */
+  checker: ({ setup, turn }, { sentences }) => ({
+    pc_name: setup.name,
+    ...(turn.input && { input: typed(turn.input) }),
+    ...(turn.roll && { result: bandResult(turn.roll).result }),
+    sentences: sentences.map(({ n, kind, text }) => ({ n, kind, text })),
+  }),
 };
 
 const bandResult = (roll) => {
@@ -116,7 +129,13 @@ const secretsOf = (world, extra = []) => [
   ...extra,
 ].filter(Boolean);
 
-const unquote = (s) => s.trim().replace(/^["“”«»]+\s*|\s*["“”«»]+$/g, '').trim();
+/** A title is short, so one telling word is enough: a word from a secret that nothing public contains. */
+function titleLeaks(w, setup, secrets) {
+  const long = (list) => new Set(list.join(' ').toLowerCase().match(/\p{L}{5,}/gu) || []);
+  const open = long([...Object.values(setup), w.place.name, w.place.look, ...w.place.objects, w.pc.look, ...w.npcs.flatMap((n) => [n.name, n.look]), ...w.opening.map((e) => e.text)]);
+  const hidden = long(secrets);
+  return leakTest(secrets)(w.title) || [...long([w.title])].some((x) => hidden.has(x) && !open.has(x));
+}
 
 /**
  * Events the player may see. The first time, any problem sends the reply back.
@@ -132,15 +151,20 @@ function cleanEvents(events, { npcs, secrets, ctx, last, max }) {
     const actor = /^(?:world|body)$/i.test(e.actor.trim()) ? e.actor.trim().toLowerCase() : ids.get(e.actor.trim().toLowerCase());
     const at = `event ${i + 1}`;
     if (!actor) { errors.push(`${at} has an unknown actor; use world, body or one of: ${npcs.map((n) => n.id).join(', ')}`); return; }
-    let text = e.type === 'speech' ? unquote(e.text) : e.text.trim();
+    let text = e.text.trim();
+    if (e.type === 'speech' && !['world', 'body'].includes(actor)) {
+      const line = spokenOnly(text, { speaker: npcs.find((n) => n.id === actor).name, names: [ctx.pcName, ...ctx.npcNames] });
+      if (line.broken) errors.push(`${at} is speech, so it may hold only the words said aloud: no quotation marks, stage directions or narration`);
+      text = line.text;
+    }
     if (!text) { errors.push(`${at} has no text`); return; }
     if (e.type === 'speech' && (actor === 'world' || actor === 'body')) { errors.push(`${at}: only a character can speak`); return; }
     if (e.type !== 'speech') {
       if (leaks(text)) { errors.push(`${at} repeats a secret`); return; }
-      const bad = badSentences(text, { ...ctx, kind: 'event' });
+      const bad = badSentences(text, { ...ctx, kind: 'event' }, bluntProblem);
       if (bad.length) {
         errors.push(`${at} speaks, thinks, feels or acts for the player's character: ${bad.join(' ')}`);
-        if (last) text = withoutBad(text, { ...ctx, kind: 'event' });
+        if (last) text = withoutBad(text, { ...ctx, kind: 'event' }, bluntProblem);
         if (!text) return;
       }
     }
@@ -173,13 +197,14 @@ export function checkWorld(answer, last, story) {
   if (!w.place.name.trim() || !w.place.look.trim()) errors.push('the place needs a name and a look');
   const secrets = secretsOf(w);
   const leaks = leakTest(secrets);
-  if ([w.place.name, w.place.look, ...w.place.objects, ...w.npcs.map((n) => n.look), w.title].some(leaks)) errors.push('a look or the title repeats a secret');
+  if ([w.place.name, w.place.look, ...w.place.objects, w.pc.look, w.pc.condition, ...w.pc.items, ...w.npcs.map((n) => n.look)].some(leaks)) errors.push('place, pc or a look repeats a secret, and the player sees those');
+  const title = titleLeaks(w, story.setup, [...secrets, w.thread.question, ...w.npcs.map((n) => n.wants)]) ? w.place.name : w.title;
   const cleaned = cleanEvents(w.opening, {
     npcs: w.npcs, secrets, last, max: 5,
     ctx: { pcName: story.setup.name, npcNames: w.npcs.map((n) => n.name), openRoll: false },
   });
   errors.push(...cleaned.errors);
-  return { errors, value: { ...w, opening: cleaned.events } };
+  return { errors, value: { ...w, title, opening: cleaned.events } };
 }
 
 export function checkReferee(r, last, story) {
@@ -190,9 +215,14 @@ export function checkReferee(r, last, story) {
     if (!who) return { errors: [`target must be one of: ${present(story.world).map((n) => n.id).join(', ') || 'nobody is here, so this is no_roll'}`] };
     return { errors: [], value: { ...r, target: who.id, bands: [] } };
   }
-  const errors = bandProblems(r.bands, { danger: r.danger, scene: visibleScene(story), repeat: r.repeat, changed: r.changed, cost: r.cost });
-  if (r.cost && rollTextProblem(r.cost)) errors.push(`cost ${rollTextProblem(r.cost)}`);
-  const why = r.why.map((x) => x.trim()).filter((x) => x && x.length <= 140 && !rollTextProblem(x)).slice(0, 3);
+  const who = { pcName: story.setup.name, npcNames: story.world.npcs.map((n) => n.name) };
+  const earlier = r.repeat && !r.changed ? lastAttempt(story, r) : null;
+  const errors = bandProblems(r.bands, {
+    danger: r.danger, scene: visibleScene(story), repeat: r.repeat, changed: r.changed, cost: r.cost, who,
+    most: earlier ? Math.max(0, earlier.good - 2) : null,
+  });
+  if (r.cost && rollTextProblem(r.cost, who)) errors.push(`cost ${rollTextProblem(r.cost, who)}`);
+  const why = r.why.map((x) => x.trim()).filter((x) => x && x.length <= 140 && !rollTextProblem(x, who)).slice(0, 3);
   return { errors, value: { ...r, why, bands: r.bands.map((b) => ({ ...b, label: String(b.label).trim() })) } };
 }
 
@@ -256,7 +286,7 @@ export function applyReferee(story, r, roll) {
   if (r.kind === 'act' || r.kind === 'event') {
     turn.stage = 'roll';
     turn.cost = r.repeat && !r.changed ? r.cost : null;
-    turn.roll = { n: roll(), bands: r.bands, why: r.why, shown: false };
+    turn.roll = { bands: r.bands, why: r.why, shown: false }; // no number yet: the die is thrown when the player taps Roll
     return;
   }
   // Secret from here on: the number stays in the save and never reaches the page.
@@ -267,9 +297,9 @@ export function applyReferee(story, r, roll) {
   if (r.kind === 'persuade') { turn.lean = { character: r.target, lean: leanFor(n) }; return; }
   const tier = readTier(n);
   const npc = story.world.npcs.find((x) => x.id === r.target);
-  const used = npc.tracesGiven || (npc.tracesGiven = []);
+  const used = npc.tracesGiven || [];
   let detail = same ? same.detail : null;
-  if (!same && !used.includes(tier)) { used.push(tier); detail = npc[`trace_${tier}`]; }
+  if (!same && !used.includes(tier)) { turn.traceGiven = { id: npc.id, tier }; detail = npc[`trace_${tier}`]; }
   turn.attempt.detail = detail;
   turn.reading = {
     character: r.target, tier, detail,
@@ -278,8 +308,10 @@ export function applyReferee(story, r, roll) {
   };
 }
 
-export function revealRoll(story) {
+/** The player tapped Roll. This is the only place an open roll gets its number. */
+export function throwDie(story, roll) {
   const { turn } = story;
+  turn.roll.n ??= roll(); // a story saved by the first version may already hold its number
   turn.roll.shown = true;
   turn.stage = 'gm';
 }
@@ -288,6 +320,8 @@ export function applyGm(story, g) {
   const w = story.world;
   const harm = story.turn.roll ? bandFor(story.turn.roll.bands, story.turn.roll.n).harm : 'none';
   w.time = g.time;
+  const trace = story.turn.traceGiven;
+  if (trace) { const n = w.npcs.find((x) => x.id === trace.id); n.tracesGiven = [...(n.tracesGiven || []), trace.tier]; }
   for (const n of g.npcs) {
     const npc = w.npcs.find((x) => x.id === n.id);
     Object.assign(npc, { hidden: n.hidden, cause: n.cause, present: n.present, plan: n.plan, next: n.next, thinks_of_pc: n.thinks_of_pc });
@@ -301,6 +335,14 @@ export function applyGm(story, g) {
   w.quiet = g.something_changed ? 0 : w.quiet + 1;
   // The dice decide death, not the model: the rolled band is final either way.
   story.turn = { ...story.turn, stage: 'writer', events: g.events, dies: harm === 'death' };
+}
+
+/** The Checker may only point at sentences that exist. */
+export function checkChecker(a, last, story, { sentences }) {
+  const kinds = new Map(sentences.map((s) => [s.n, s.kind]));
+  if (a.bad.some((b) => !kinds.has(b.n))) return { errors: [`n must be a number from 1 to ${sentences.length}`] };
+  // People in the story may judge, and may be wrong about what happened. Only the PC in their mouths is a fault.
+  return { errors: [], value: a.bad.filter((b) => kinds.get(b.n) !== 'speech' || b.why.startsWith('pc_')) };
 }
 
 /** Put the writer's blocks together with the characters' real lines. Every spoken line is shown exactly once. */
@@ -326,17 +368,45 @@ export function assemble(blocks, events, npcs) {
   return out;
 }
 
-export const flagged = (blocks, story) => blocks
-  .flatMap((b) => (b.kind === 'npc' ? [] : badSentences(b.text, ruleContext(story, b.kind))));
+/** Every sentence about to be shown, numbered for the Checker. */
+export const numbered = (blocks) => blocks
+  .flatMap((b, block) => splitSentences(b.text).map((text) => ({ block, kind: b.kind === 'npc' ? 'speech' : b.kind, text })))
+  .map((s, i) => ({ n: i + 1, ...s }));
 
-/** Delete what is still flagged. If nothing is left, fall back to the events, which were checked already. */
-export function scrub(blocks, story) {
-  const clean = blocks.map((b) => (b.kind === 'npc' ? b : { ...b, text: withoutBad(b.text, ruleContext(story, b.kind)) })).filter((b) => b.text);
+/** What one of the two code tiers flags. Spoken lines were checked when they arrived, and characters may say "you" freely. */
+export const flaggedBy = (test, sentences, story) => sentences
+  .filter((s) => s.kind !== 'speech')
+  .map((s) => ({ n: s.n, why: test(s.text, ruleContext(story, s.kind)) }))
+  .filter((s) => s.why);
+
+/** Take out the flagged sentences. If nothing is left, fall back to the events, through the strict tier. */
+export function scrub(blocks, bad, story) {
+  const sentences = numbered(blocks);
+  const out = new Set(bad.map((b) => b.n));
+  const clean = blocks.map((b, i) => {
+    const mine = sentences.filter((s) => s.block === i);
+    return mine.some((s) => out.has(s.n)) ? { ...b, text: mine.filter((s) => !out.has(s.n)).map((s) => s.text).join(' ') } : b;
+  }).filter((b) => b.text);
   if (clean.length || story.turn.roll) return clean;
   const rest = story.turn.events.filter((e) => e.type !== 'speech')
     .map((e) => ({ kind: e.actor === 'body' ? 'body' : 'narrator', text: withoutBad(e.text, ruleContext(story, e.actor === 'body' ? 'body' : 'narrator')) })).filter((b) => b.text);
   return rest.length ? rest : [{ kind: 'narrator', text: 'A little time passes.' }];
 }
+
+/** Nothing has been decided yet: no list of results and no GM answer. Says nothing about whether a secret roll was made. */
+export const undecided = (story) => !!story.turn?.input && !story.turn.roll && ['referee', 'gm'].includes(story.turn.stage);
+
+export function takeBack(story) {
+  story.returned = { text: story.turn.input.text, code: null };
+  story.turn = null;
+}
+
+/** The player's words for showing. If they typed their own quotation marks, no more are added. */
+export function playerWords(text) {
+  const inner = text.trim().replace(/^["“”]([^"“”]*)["“”]$/, '$1');
+  return /["“”«»„]/.test(inner) ? { text: text.trim(), marks: false } : { text: inner, marks: true };
+}
+const inMarks = (text) => { const w = playerWords(text); return w.marks ? `“${w.text}”` : w.text; };
 
 export function finishTurn(story, blocks) {
   const { turn } = story;
@@ -346,7 +416,7 @@ export function finishTurn(story, blocks) {
     roll: turn.roll ? { n: turn.roll.n, label } : null,
     blocks: blocks.map(({ kind, name, text }) => ({ kind, ...(name && { name }), text })),
   });
-  if (turn.attempt) story.attempts = [...story.attempts, { ...turn.attempt, result: label }].slice(-ATTEMPTS);
+  if (turn.attempt) story.attempts = [...story.attempts, { ...turn.attempt, result: label, ...(turn.roll && { good: goodNumbers(turn.roll.bands) }) }].slice(-ATTEMPTS);
   story.dead = !!turn.dies;
   story.turn = null;
 }
@@ -358,7 +428,7 @@ export function asText(story) {
   const flush = (upTo) => { while (thoughts.length && thoughts[0].after <= upTo) out.push(`(${story.setup.name} thinks: ${thoughts.shift().text})`, ''); };
   story.log.forEach((t, i) => {
     flush(i);
-    if (t.input) out.push(t.input.kind === 'say' ? `${story.setup.name}: “${t.input.text}”` : `> ${t.input.text}`, '');
+    if (t.input) out.push(t.input.kind === 'say' ? `${story.setup.name}: ${inMarks(t.input.text)}` : `> ${t.input.text}`, '');
     if (t.roll) out.push(`[${t.roll.n}: ${t.roll.label}]`, '');
     t.blocks.forEach((b) => out.push(b.kind === 'npc' ? `${b.name}: “${b.text}”` : b.text, ''));
   });

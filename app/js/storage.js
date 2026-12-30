@@ -16,6 +16,9 @@ export function createStore(storage, prefix = 'rpg.') {
   return {
     /** Save a whole story, or throw. The browser replaces the old copy in one step or not at all. */
     saveStory(story) {
+      let raw;
+      try { raw = storage.getItem(at(`story.${story.id}`)); } catch { throw new GameError('storage'); }
+      if (raw === null && story.rev > 0) throw new GameError('gone'); // deleted elsewhere: never write it back
       const old = json(`story.${story.id}`);
       if (old && old.rev > story.rev) throw new GameError('stale'); // another tab has played on
       const next = { ...story, rev: story.rev + 1, updated: Date.now() };
@@ -52,7 +55,7 @@ export function createStore(storage, prefix = 'rpg.') {
     current: () => read('current'),
     setCurrent: (id) => tryWrite('current', id),
     draft: (id) => read(`draft.${id}`) || '',
-    saveDraft: (id, text) => tryWrite(`draft.${id}`, text),
+    saveDraft: (id, text) => read(`story.${id}`) !== null && tryWrite(`draft.${id}`, text),
     setup: () => json('setup'),
     saveSetup: (s) => tryWrite('setup', s && JSON.stringify(s)),
     size: () => Number(read('size')) || 18,

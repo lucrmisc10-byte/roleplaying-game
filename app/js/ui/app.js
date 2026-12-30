@@ -4,6 +4,7 @@ import { createEngine, HOLD_MS } from '../engine.js';
 import { createClient } from '../openrouter.js';
 import { newStory } from '../state.js';
 import { createStore } from '../storage.js';
+import { createBack } from './back.js';
 import { createPlay } from './play.js';
 import { createSetup } from './setup.js';
 
@@ -16,7 +17,7 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
   let play = null;
 
   const app = {
-    root, store, demo, client, spinMs,
+    root, store, demo, client, spinMs, back: createBack(),
     get hasKey() { return !!key; },
     get remembersKey() { return !!store.key(); },
     /** Hold the key in memory, and on the phone only if the player asked for that. */
@@ -33,9 +34,20 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       root.style.setProperty('--story-size', `${s / 16}rem`);
       return s;
     },
-    setup(message) {
+    /** Close whatever is on screen now. */
+    leave() {
       play?.close();
       play = null;
+      app.back.clear();
+    },
+    /** An opening that never came: drop the empty story and go back to the setup, which is still filled in. */
+    abandon(id) {
+      app.leave();
+      store.deleteStory(id);
+      app.setup();
+    },
+    setup(message) {
+      app.leave();
       store.setCurrent(null);
       createSetup(app, { message });
     },
@@ -46,7 +58,7 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       app.open(story);
     },
     open(story) {
-      play?.close();
+      app.leave();
       store.setCurrent(story.id);
       const engine = createEngine({ story, store, client, roll, holdMs, onChange: () => play?.render() });
       play = createPlay(app, engine);
@@ -64,7 +76,7 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       if (id && app.openId(id)) return;
       app.setup(id ? "The last story couldn't be opened. It has been left as it is, under Stories." : null);
     },
-    close() { play?.close(); play = null; root.replaceChildren(); },
+    close() { app.leave(); app.back.close(); root.replaceChildren(); },
     get play() { return play; },
   };
   return app;

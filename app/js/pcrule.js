@@ -1,5 +1,6 @@
 // The PC rule, checked in code: no model text may speak, think, feel, choose or act for the player's character.
-// It would rather flag an innocent sentence than let a bad one through. It assumes English.
+// There are two tiers. The blunt one holds only near-certain breaks and always applies. The strict one is the fallback for the
+// Checker, the model call that does the real reading. Both tiers assume English; the Checker does not.
 // Known misses are listed in tests/tests.js.
 
 const DOUBLED = new Set('nod step grab stop shrug hug drop tap beg pat plan run get sit put let tug drag grip strip swim win begin spot chat shut hop admit commit regret'.split(' '));
@@ -27,7 +28,7 @@ const words = (s) => s.trim().split(/\s+/);
 const alt = (bases) => [...new Set(words(bases).flatMap(forms))].sort((a, b) => b.length - a.length).join('|');
 
 // Things a person chooses, says, thinks or feels.
-const VERBS = alt(`decide nod realise realize know think feel want need hope fear believe wonder notice remember forget
+const VERB_BASES = `decide nod realise realize know think feel want need hope fear believe wonder notice remember forget
   understand recognise recognize guess suspect sense trust doubt like love hate regret intend plan choose try agree refuse
   accept admit say tell ask answer reply speak whisper shout mutter murmur call apologise apologize thank beg promise lie
   explain insist laugh smile frown shrug sigh cry grin wince flinch hesitate pause step walk run go come move turn stand sit
@@ -35,8 +36,14 @@ const VERBS = alt(`decide nod realise realize know think feel want need hope fea
   hold grip catch follow leave enter cross climb jump back look glance stare watch study gaze listen search check find
   get give hand show pocket draw keep let make start begin continue stop wait stay eat drink sleep wake swim fight hide
   bend shake tap tug drag set do mean seek write steal strike hit kick punch shove head approach return hurry relax tense
-  brace prepare manage ignore consider imagine expect enjoy care worry panic calm gather brush touch meet`);
-const RESULT = '(?:miss(?:es|ed)?|slip(?:s|ped)?|fall(?:s|en)?|fell|stumble[sd]?|land(?:s|ed)?)';
+  brace prepare manage ignore consider imagine expect enjoy care worry panic calm gather brush touch meet`;
+const VERBS = alt(VERB_BASES);
+// What a throw of the dice may do to the PC, with "you" as the subject.
+const RESULT_BASES = `miss slip fall stumble land hit lose drop catch strike knock graze scrape bang crash trip tumble skid slide get reach break
+  cut burn scald split bruise twist wrench crack bite choke cough gasp bleed hurt tear sprawl topple swing end jar`;
+const RESULT = `(?:${alt(RESULT_BASES)}|fallen|fell|broke|got|(?:go|goes|went|come|comes|came) (?:down|over|under|up|away|off|flying|sprawling|through|out|backwards?|back)|(?:hold|holds|held) on|(?:take|takes|took) [^.]*(?:elbow|blow|fist|hit|punch|fall|knock|boot|weight|force|tumble|kick))`;
+const ROLLED = new Set(words(`${RESULT_BASES} go come hold take`));
+const CHOICES = alt(words(VERB_BASES).filter((v) => !ROLLED.has(v)).join(' '));
 const SENSE = '(?:see|sees|saw|hear|hears|heard|smell|smells|smelled|smelt)';
 const CHOSEN = alt(`reach find grab close curl wrap take push pull go move lift drift travel follow settle turn open form shape
   seek search slide clench press raise drop hover know want remember carry lead touch brush meet pick point trace
@@ -74,19 +81,43 @@ const HAS_EMOTION = rx(`${B}${EMOTION}${E}`);
 const YOU = rx(`${B}(you)${E}(['’](?:re|ve|ll|d))?`, 'giu');
 const VERB_NEXT = rx(`^(?:(?:\\p{L}+ly|just|then|both|all|also|still|never|always|don['’]t|do not|didn['’]t|can['’]t|cannot|can|could|must|will|would)\\s+)*(?:${VERBS})${E}`);
 const JOINED = rx(`(?:,|${B}and|${B}then|${B}but|${B}or)\\s+(?:(?:\\p{L}+ly|then)\\s+)*(?:${VERBS})${E}`);
+const JOINED_ON_ROLL = rx(`(?:,|${B}and|${B}then|${B}but|${B}or)\\s+(?:(?:\\p{L}+ly|then)\\s+)*(?:${CHOICES})${E}`);
 const SENSES = rx(`^(?:(?:can|could|can['’]t|cannot|couldn['’]t|don['’]t|didn['’]t|barely|only|still|also|just|now)\\s+)*${SENSE}${E}(?!\\s+(?:why|that|how|through|yourself|what (?:she|he|they) means?)${E})`);
 const RESULTS = rx(`^(?:(?:\\p{L}+ly|just|still)\\s+)*${RESULT}${E}`);
+const NUMB = rx(`^(?:can['’]t|cannot|can barely|can hardly)\\s+feel your\\s+${PARTS}${E}`);
+// After a roll, "your fist meets bone" is the blow landing, not a choice.
+const PART_LANDS = rx(`${B}your\\s+(?:\\p{L}+\\s+)?${PARTS}\\s+(?:${alt(words(RESULT_BASES).filter((v) => !['reach', 'catch', 'get'].includes(v)).join(' '))}|meets?|met|goes|went|comes|came)${E}`);
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Turn the PC's name, or "the PC", into "you", so one set of rules covers both. */
+// Name parts that are never the PC's name on their own, and names that are also ordinary words.
+const NOT_NAMES = new Set(words('the of a an and von van der den de la du le el al bin ibn sir lady lord dr mr mrs ms miss captain saint st old young'));
+const ORDINARY = new Set(words(`will may mark rose grace hope faith joy art bill jack rob sue pat drew dawn june april august summer autumn winter
+  ivy lily daisy violet iris amber ruby pearl olive heather hazel holly robin jay martin wade grant chase hunter mason cooper carter baker
+  smith miller cook king long short white black brown green gray grey stone wood woods hill river rivers brook lane field west north east
+  south day knight page reed frank ernest max buck cliff dale glen heath penny nick trip ace angel star sky storm ash red blue raven wolf
+  fox crow shadow ghost stranger bishop porter fisher shepherd marshal major cash rich miles price bond bell ball best good wise swift bird
+  finch marsh ford bridge church castle garden light night moon sun rain snow frost wind sand dust silver gold steel iron ember blaze`));
+
+/** Turn the PC's name, or "the PC", into "you", so one set of rules covers both. Case is ignored unless the name is also a word. */
 function asYou(text, pcName, others) {
-  const taken = new Set(others.flatMap((n) => words(n)));
-  const full = (pcName || '').trim();
-  const names = full ? [full, ...words(full).filter((p) => p.length > 1 && !taken.has(p) && /^\p{Lu}/u.test(p))] : [];
+  const taken = new Set(others.flatMap((n) => words(n.toLowerCase())));
+  const full = (pcName || '').trim().replace(/\s+/g, ' ');
+  const parts = full.includes(' ') ? words(full).filter((p) => p.length > 1 && !NOT_NAMES.has(p.toLowerCase()) && !taken.has(p.toLowerCase())) : [];
   let out = text;
-  for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) {
-    out = out.replace(rx(`${B}${escape(n)}['’]s?${E}`, 'gu'), 'your').replace(rx(`${B}${escape(n)}${E}`, 'gu'), 'you');
+  for (const n of [...new Set([full, ...parts])].filter(Boolean).sort((a, b) => b.length - a.length)) {
+    const low = n.toLowerCase();
+    const word = ORDINARY.has(low);
+    const pattern = word ? `(?:${escape(low[0].toUpperCase() + low.slice(1))}|${escape(low.toUpperCase())})` : escape(n);
+    const flags = word ? 'gu' : 'giu';
+    out = out.replace(rx(`${B}${pattern}['’]s?${E}`, flags), 'your');
+    const whole = out;
+    out = whole.replace(rx(`${B}${pattern}${E}`, flags), (m, at) => {
+      if (!word || whole.slice(0, at).trim()) return 'you';
+      // "Will nods." is a person; "Will the rain stop?" is not.
+      const next = /^\s+(\p{L}+)/u.exec(whole.slice(at + m.length))?.[1] || '';
+      return /(?:s|ed)$/.test(next) && VERB_NEXT.test(next) ? 'you' : m;
+    });
   }
   return out.replace(rx(`${B}the (?:PC|player character|player)['’]s${E}`, 'giu'), 'your')
     .replace(rx(`${B}the (?:PC|player character|player)${E}`, 'giu'), 'you');
@@ -111,7 +142,8 @@ function youActs(s, openRoll) {
     else if (AMBIGUOUS.has(prevWord)) subject = chosen;
     else subject = chosen && !PREP.has(prevWord);
     if (!subject) continue;
-    if ((SENSES.test(next) || (openRoll && RESULTS.test(next))) && !JOINED.test(next)) continue;
+    if ((SENSES.test(next) || NUMB.test(next)) && !JOINED.test(next)) continue;
+    if (openRoll && RESULTS.test(next) && !JOINED_ON_ROLL.test(next)) continue;
     return true;
   }
   return false;
@@ -119,11 +151,14 @@ function youActs(s, openRoll) {
 
 export function splitSentences(text) {
   const safe = String(text).replace(/\b(Mr|Mrs|Ms|Dr|St)\./g, '$1\u0001');
-  return (safe.match(/[^.!?…\n]+(?:[.!?…]+["”’')\]]*|\n|$)|[.!?…]+/g) || [])
+  return (safe.match(/[^.!?…。！？\n]+(?:[.!?…。！？]+["”’')\]»]*|\n|$)|[.!?…。！？]+/g) || [])
     .map((s) => s.replace(/\u0001/g, '.').trim()).filter(Boolean);
 }
 
-/** Why a sentence breaks the PC rule, or null. kind: 'narrator', 'body' or 'event'. */
+/**
+ * The strict tier, for when the Checker is unavailable. It flags plenty of innocent sentences.
+ * Returns why a sentence breaks the PC rule, or null. kind: 'narrator', 'body' or 'event'.
+ */
 export function sentenceProblem(sentence, { kind = 'narrator', pcName = '', npcNames = [], openRoll = false } = {}) {
   const s = asYou(sentence, pcName, npcNames);
   if (QUOTE.test(s)) return 'quotation marks';
@@ -131,17 +166,104 @@ export function sentenceProblem(sentence, { kind = 'narrator', pcName = '', npcN
   if (SOMETHING.test(s) || NO_THOUGHT.test(s)) return "gives the PC's thoughts";
   if (INNER.test(s) || HEART.test(s)) return "gives the PC's thoughts";
   if (HAS_EMOTION.test(s) && (kind === 'body' || HAS_PC.test(s))) return "gives the PC's emotions";
-  if (PART_ACTS.test(s) || GROUP.test(s) || ASKED.test(s) || youActs(s, openRoll)) return 'acts for the PC';
+  if ((PART_ACTS.test(s) && !(openRoll && PART_LANDS.test(s))) || GROUP.test(s) || ASKED.test(s) || youActs(s, openRoll)) return 'acts for the PC';
   return null;
 }
 
+// ---- The blunt tier: near-certain breaks only ----
+
+// Always a choice, a thought or speech, even in the result of a roll.
+const HARD = alt(`decide realise realize know think want need hope fear believe wonder remember forget recognise recognize guess suspect intend agree
+  refuse regret say tell ask answer reply whisper shout mutter murmur apologise apologize thank beg promise explain insist admit confess
+  nod shrug smile frown sigh laugh grin hesitate consider imagine forgive surrender`);
+const BACK_OFF = `(?:backs?|backed) (?:down|off|away|out)|(?:turns?|turned) (?:away|back)|(?:walks?|walked) (?:away|off)|(?:runs?|ran) (?:away|off)|(?:steps?|stepped) (?:back|away|aside|in|inside|forward)|(?:gives?|gave) (?:up|in)|lets? (?!go${E})`;
+// A choice too, unless a roll has just decided how the attempt ends.
+const MOVES = alt('grab take reach step walk sit kneel follow turn pick pull push cross climb enter lean hurry hand look glance stare watch study search open close');
+const ADVERBS = "(?:(?:\\p{L}+ly|just|then|also|still|never|always|don['’]t|do not|didn['’]t|can['’]t|cannot|can only|could|must|will|would)\\s+)*";
+const BLUNT = [true, false].map((rolled) => {
+  const verbs = `(?:${HARD}|${BACK_OFF}${rolled ? '' : `|${MOVES}`})`;
+  return { next: rx(`^${ADVERBS}${verbs}${E}`), joined: rx(`(?:,|${B}and|${B}then|${B}but)\\s+${ADVERBS}${verbs}${E}`) };
+});
+const HARD_NEXT = rx(`^${ADVERBS}(?:${HARD})${E}`);
+const COORDINATE = new Set(['and', 'then', 'but', 'so']);
+const MOOD = '(?:afraid|scared|frightened|terrified|angry|furious|sad|happy|glad|relieved|ashamed|guilty|nervous|anxious|worried|jealous|lonely|proud|embarrassed|humiliated|excited|curious|confused|disgusted|grateful|determined|upset)';
+const YOU_MOOD = rx(`${B}you(?:['’]re|\\s+(?:are|were|feel|feels|felt|is|was|become|becomes|grow|grows))\\s+(?:(?:\\p{L}+ly|so|too|very|more|a little|a bit)\\s+)*${MOOD}${E}`);
+const PASSION = 'relief|fear|panic|dread|anger|rage|guilt|shame|joy|sadness|sorrow|grief|hope|despair|anxiety|unease|terror|horror|disgust|jealousy|pride|regret|remorse|loneliness|embarrassment|excitement|curiosity|suspicion|doubt';
+const SEIZED = rx(`(?:^|[,;]\\s*|${B}and\\s+)(?:\\p{L}+\\s+){0,4}?(?:${PASSION})\\s+(?:\\p{L}+ly\\s+)?(?:${alt('wash grip fill flood take rise settle creep run hit surge twist knot sweep steal prick pull tug claw clutch seize come')}|crept|swept)${E}`);
+const HAND_ACTS = rx(`${B}your\\s+(?:\\p{L}+\\s+)?(?:hands?|fingers?|fists?)\\s+(?:(?:\\p{L}+ly|already|then)\\s+)*(?:${alt('find reach grab curl wrap take pick snatch seize')}|(?:closes?|closed) (?:around|on|over))${E}`);
+const OWN_MIND = rx(`${B}(?:your\\s+(?:own\\s+)?(?:mind|thoughts|conscience|instincts?)|(?:occurs|occurred|dawns|dawned) (?:to|on) you)${E}`);
+const FEELS_WRONG = rx(`${B}something${E}.*?${B}(?:feels?|felt|seems?|seemed)\\s+(?:\\p{L}+\\s+)?(?:wrong|off|amiss|odd|strange|not right|out of place)${E}`);
+const LIAR = rx(`${B}(?:[Ss]he|[Hh]e|[Tt]hey|\\p{Lu}\\p{L}+)(?:['’](?:s|re)|\\s+(?:is|are|was|were))\\s+(?:clearly |obviously |plainly )?(?:lying(?!\\s+(?:on|in|by|down|across|under|beside|there|where|face|flat|awake|at|near|along|still|open|against|between)${E})|hiding something|telling the truth)${E}`, 'u');
+const WHAT_NOW = rx(`${B}what (?:do|will|would) you (?:do|say)${E}`);
+const WRITTEN = rx(`${B}(?:signs?|reads?|written|writing|letters?|labels?|notes?|chalk\\p{L}*|painted|carved|poster|board)${E}`);
+
+/** The blunt tier. Labels and reasons beside the dice use it with openRoll set. */
+export function bluntProblem(sentence, { kind = 'narrator', pcName = '', npcNames = [], openRoll = false } = {}) {
+  const s = asYou(sentence, pcName, npcNames);
+  if (/^["“«„]/.test(s) && !WRITTEN.test(s)) return 'pc_words';
+  if (LIAR.test(s) || FEELS_WRONG.test(s)) return 'judges';
+  if (YOU_MOOD.test(s) || (SEIZED.test(s) && (kind === 'body' || HAS_PC.test(s)))) return 'pc_feeling';
+  if (OWN_MIND.test(s) || (NO_THOUGHT.test(s) && HAS_PC.test(s))) return 'pc_thought';
+  if (WHAT_NOW.test(s) || (!openRoll && HAND_ACTS.test(s))) return 'pc_action';
+  const { next, joined } = BLUNT[openRoll ? 0 : 1];
+  for (const m of s.matchAll(YOU)) {
+    if (m[2]) continue;
+    const prev = /([\p{L}'’]+)([^\p{L}'’]*)$/u.exec(s.slice(0, m.index));
+    const word = prev ? prev[1].toLowerCase() : '';
+    const clause = !prev || /[,;:—–-]/.test(prev[2]) || COORDINATE.has(word);
+    const rest = s.slice(m.index + m[0].length).trimStart().replace(/^,[^,]*,\s*/, '');
+    if (clause ? next.test(rest) || (/^\p{L}/u.test(rest) && !PREP.has(/^\p{L}+/u.exec(rest)[0].toLowerCase()) && joined.test(rest)) : STARTS.has(word) && HARD_NEXT.test(rest)) return 'pc_action';
+  }
+  return null;
+}
+
+// ---- Using a tier ----
+
 /** The sentences in a text that break the rule. */
-export const badSentences = (text, ctx) => splitSentences(text).filter((s) => sentenceProblem(s, ctx));
+export const badSentences = (text, ctx, test = sentenceProblem) => splitSentences(text).filter((s) => test(s, ctx));
 
 /** The text with every flagged sentence taken out. */
-export function withoutBad(text, ctx) {
-  if (!badSentences(text, ctx).length) return text.trim();
-  return splitSentences(text).filter((s) => !sentenceProblem(s, ctx)).join(' ').trim();
+export function withoutBad(text, ctx, test = sentenceProblem) {
+  if (!badSentences(text, ctx, test).length) return text.trim();
+  return splitSentences(text).filter((s) => !test(s, ctx)).join(' ').trim();
+}
+
+// ---- Spoken lines ----
+
+const TAG_VERBS = 'says|said|asks|asked|mutters|muttered|murmurs|murmured|whispers|whispered|adds|added|replies|replied|calls|called|snaps|snapped|sighs|sighed';
+
+/**
+ * A spoken line may hold only words said aloud. Returns the leading spoken part, and whether anything else was in it:
+ * quotation marks that close and reopen, stage directions, or narration.
+ */
+export function spokenOnly(line, { speaker = '', names = [] } = {}) {
+  const any = (list) => list.filter(Boolean).flatMap((n) => [n, words(n)[0]]).map(escape).join('|') || '(?!)';
+  let t = line.trim().replace(rx(`^(?:${any([speaker])}):\\s*`), '');
+  if (/^["“”«„]/.test(t)) t = t.slice(1).replace(/["“”»]$/, '');
+  else if (/["”»]$/.test(t) && (t.match(/["“”«»„]/g) || []).length % 2) t = t.slice(0, -1);
+  if (/^['‘]/.test(t) && /[.,!?…]['’](?=\s|$)/.test(t)) t = t.slice(1).replace(/([.,!?…])['’]$/, '$1');
+  t = t.trim().replace(/([\p{L},]\s)\*(\p{L}+)\*/gu, (m, before, w) => (/(?:s|ing|ly)$/.test(w) ? m : before + w)); // emphasis, not a direction
+  let broken = false;
+  for (let m; (m = /^(?:\*[^*]*\*|\([^)]*\)|\[[^\]]*\]|_[^_]*_)\s*/.exec(t));) { broken = true; t = t.slice(m[0].length); }
+
+  const cuts = [/[*([\n]|(?:^|\s)_(?=\p{L})/u.exec(t)?.index];
+  let open = 0;
+  for (const m of t.matchAll(/["“”«»„]/g)) {
+    const opening = /(?:^|[\s([—–-])$/.test(t.slice(0, m.index)) && /^\S/.test(t.slice(m.index + 1));
+    if (opening) open += 1;
+    else if (open) open -= 1;
+    else { cuts.push(m.index); break; }
+  }
+  const single = /[.,!?…](['’])(?=\s|$)/.exec(t);
+  if (single && !/(?:^|\s)['‘]\p{L}/u.test(t.slice(0, single.index))) cuts.push(single.index + 1);
+  const at = (re) => { const m = re.exec(t); if (m) cuts.push(m.index + m[1].length); };
+  at(rx(`(^|[.!?…]\\s+)(?:${any([speaker])})(?:\\s+\\p{Lu}\\p{L}+)?\\s+(?:${VERBS})(?<=s|ed)${E}`));
+  at(rx(`([,!?…]\\s+)(?:she|he|they|${any([speaker])})\\s+(?:${TAG_VERBS}),\\s*\\p{L}+ing${E}`));
+  at(rx(`(^|\\s)(?:${any(names)}):\\s`));
+
+  const cut = Math.min(...cuts.filter((x) => x !== undefined), t.length);
+  if (cut === t.length) return { text: t, broken };
+  return { text: t.slice(0, cut).trim().replace(/[\s,;:–—-]+$/, '.').replace(/^\.$/, ''), broken: true };
 }
 
 // ---- Secrets ----

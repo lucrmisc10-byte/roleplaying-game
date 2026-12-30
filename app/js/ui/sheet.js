@@ -8,7 +8,7 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** `onRoll` saves the reveal and returns the number, or null if it couldn't be saved. */
 export function rollSheet({ title, roll, cost, onRoll, onShrink, onDone, spinMs = 700 }) {
   const id = uid();
-  const number = h('span', { class: 'number', 'aria-hidden': 'true' }, 'd20');
+  const number = h('span', { class: 'number', 'aria-hidden': 'true' }, '?');
   const said = h('p', { class: 'sr', role: 'status' });
   const rows = roll.bands.map((b) => {
     const row = h('li', { class: `band ${b.harm}` },
@@ -48,8 +48,8 @@ export function rollSheet({ title, roll, cost, onRoll, onShrink, onDone, spinMs 
   }, 'filled wide');
   const shrink = button('Look at the story', () => onShrink(), 'quiet');
   const box = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
+    h('div', { class: 'sheet-top' }, h('h2', { id, tabindex: '-1' }, title), number),
     h('div', { class: 'sheet-body' },
-      h('div', { class: 'sheet-top' }, h('h2', { id, tabindex: '-1' }, title), number),
       roll.why.length > 0 && h('ul', { class: 'why' }, roll.why.map((w) => h('li', {}, w))),
       cost && h('p', { class: 'cost' }, `Trying again: ${cost}`),
       h('ol', { class: 'bands' }, rows)),

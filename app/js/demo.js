@@ -43,7 +43,7 @@ const WORLD = {
       voice: 'Short. Talks about the job in hand. Never says the word debt.', quirks: ['folds cloths in three', 'licks her thumb', 'counts bowls aloud'],
       trace_low: 'Mara folds the dishcloth in three, shakes it out and folds it again.',
       trace_middle: 'Mara has salted the soup twice since the door opened.',
-      trace_high: 'Mara has stood the coal bucket against the back-room door. The stove is at the other end of the kitchen.',
+      trace_high: 'Mara has stood the coal bucket against the back-room door, and walks the length of the kitchen when the stove wants feeding.',
       plan: 'Keep them by the stove until Harl has gone.', next: { at: 'Day 1, 21:28', action: 'Put the good lamp in the yard window.' },
     },
     {
@@ -97,7 +97,7 @@ const TALK = [
   ]],
   ['roof', /\b(roof|leak\w*|slates?|ceiling|drip\w*)\b/i, null, [
     [MA('Mara scrapes the bottom of the pot and frowns at the spoon.'), M("It's the corner over the bed. You'd be lying there with a bowl on your chest.")],
-    [M("Since August. There's a man coming about it."), OA('Oskar wrings his sock out over the hearth. The water hisses on the stone.')],
+    [M("Since the last big blow. There's a man coming about it."), O("It wasn't leaking when I left it."), M('You left it in September, Oskar.')],
     [M("I've said about the roof. Sit down before this burns.")],
   ]],
   ['harl', /\b(harl|lantern|lad|boy|eggs?|cart|horse|lamp)\b/i, null, [
@@ -105,8 +105,8 @@ const TALK = [
     [O('He was here Thursday and all.'), M("People eat, Oskar.")],
   ]],
   ['box', /\b(box|strongbox|scrape\w*|scratch\w*|drag\w*|floor|bucket)\b/i, null, [
-    [M("That's the coal. I can't lift it like I used to, so it gets dragged."), W('The bucket is a small one, and half full.')],
-    [M('You do notice floors.'), MA('Mara goes back to the bread. The slices come out thick at one end.')],
+    [M("That's the coal. I can't lift it like I used to, so it gets dragged."), MA('Mara nudges the bucket straight with her foot.')],
+    [M("If it's the floor that bothers you, there's a mop."), MA('Mara goes back to the bread.')],
   ]],
   ['company', /\b(ferry company|company|aldern|bookkeep\w*|books|ledgers?|letters?|bill|stamp|owed?|debt)\b/i, null, [
     [MA('Mara lays the ladle across the top of the pot.'), M("If they've sent you, you can tell them it's forty crowns. I've kept the bill.")],
@@ -115,11 +115,11 @@ const TALK = [
   ]],
   ['truth', /\b(ly(?:ing|e)|lie[sd]?|liar|truth|honest\w*|hiding|hide|believe)\b/i, null, [
     [M("I've a pan burning and a man's foot in my oven. I haven't time for that."), O("It's only near the oven.")],
-    [M('Think what you like. Supper is the same price.'), W('Fat spits on the hot plate, and the smell of onions gets stronger.')],
+    [M("The baker's called me worse. Mind, that's hot behind you."), W('Fat spits on the hot plate, and the smell of onions gets stronger.')],
     [O("I'd leave it, miss. She's been up since four.")],
   ]],
   ['river', /\b(river|cross\w*|ferry|boat|rain\w*|weather|flood\w*|road|post)\b/i, null, [
-    [O("Nobody's crossing. The post went under at four. I was stood next to it."), M('He was stood in it. Hence the sock.')],
+    [O("Nobody's crossing. The post went under at four. I was stood next to it."), M('He was stood in it. Look at that sock.')],
     [O("Two days, if it stops now. It won't stop now."), B('Your coat has begun to drip on the flagstones, and the cuffs are cold.')],
     [O('My father crossed it in worse. We got the hat back.')],
   ]],
@@ -134,6 +134,7 @@ const TALK = [
   ['pay', /\b(pay|crowns?|money|cost|price|how much|coins?)\b/i, null, [
     [M('Two crowns with supper. Three if you want to argue about it.')],
     [M('Put it in the tea tin. The lid sticks.'), OA('Oskar looks at the tin, and then at his boot.')],
+    [O("Four days' slating I'm owed. I wasn't going to say it in front of you. Well. I've said it."), M('Eat your soup, Oskar.')],
   ]],
   ['help', /\b(help|carry|wash|peel|chop)\b/i, null, [
     [M('You can do those carrots. Leave the tops, the pig has them.'), W('The carrots are small and bent, with the mud still on.')],
@@ -225,7 +226,7 @@ const DEEDS = [
     [W('For a while there is only the pot, and Oskar breathing through his nose.'), B('Your shoulders ache from the bag.')],
   ]],
   ['gesture', /\b(nod|smile|shrug|wave|bow|laugh)\b/i, [
-    [OA('Oskar lifts the sock an inch in reply.')],
+    [OA('Oskar nods back, a bit late.')],
     [M('Sit down if you like. It costs no more.')],
   ]],
 ];
@@ -241,8 +242,8 @@ const QUIET_DEEDS = [
 const MORE = {
   mara: {
     low: ['Mara licks her thumb before she picks anything up, even the kettle.', 'Mara hums the same four notes and never gets to the fifth.'],
-    middle: ['Mara has put three bowls out, looked at them and put one back.', 'Mara has wiped the same corner of the table since the kettle boiled.'],
-    high: ['There is lamp oil on Mara’s cuff, and the lamp in here was filled this morning. The can is still by the door.', 'Mara has a small new key on the string with the old ones.'],
+    middle: ['Mara has put three bowls out, looked at them and put one back.', 'Mara has a pencil behind one ear and is looking for a pencil.'],
+    high: ["There is lamp oil on Mara's cuff, still wet enough to shine.", 'Mara has a small new key on the string with the old ones.'],
   },
   oskar: {
     low: ['Oskar breaks his bread into squares and eats the corners first.', 'Oskar says good evening to his boot before he sets it down.'],
@@ -263,11 +264,11 @@ const band = (from, to, label, tier, harm = 'none') => ({ from, to, label, tier,
 const ROLLS = {
   river: {
     target: null, danger: RIVER, why: ['The water is fast and close to freezing', 'A wet coat drags', 'There is no rope and no boat'],
-    bands: [band(1, 6, 'The current takes you under and you die', 'fail', 'death'), band(7, 13, 'The river throws you back with a wrenched knee', 'fail', 'hurt'),
-      band(14, 19, 'You get back to the bank without your bag', 'partial'), band(20, 20, 'You reach the old mooring post and hold on', 'success')],
+    bands: [band(1, 10, 'The current takes you under and you die', 'fail', 'death'), band(11, 16, 'The river throws you back with a wrenched knee', 'fail', 'hurt'),
+      band(17, 19, 'You get back to the bank without your bag', 'partial'), band(20, 20, 'You reach the old mooring post and hold on', 'success')],
     then: [
       [W('The water is very cold. Upstream the kitchen window is still lit, and then it is too far off to see.')],
-      [B('Your left knee has gone hot and tight, and there is grit in your teeth.'), OA('Oskar has come down to the yard wall with the lamp. He holds the gate open.'), O("Come in. It'll still be there tomorrow.")],
+      [B("Your left knee won't straighten and you can't feel your hands. There is grit in your teeth."), OA('Oskar has come down to the yard wall with the lamp. He holds the gate open.'), O("Come in. It'll still be there tomorrow.")],
       [W('The bag turns over twice in the brown water and is gone.'), B('Your teeth are knocking together.'), M('Get in here. Get that coat off.')],
       [W('The post is slimy and leans with the water. The bank is ten feet back.'), OA('Oskar hooks the strap of the bag with a boathook and pulls until there is mud underfoot.'), O('That was a stupid post to pick.')],
     ],
@@ -275,34 +276,34 @@ const ROLLS = {
   punchOskar: {
     target: 'oskar', why: ['He is more than twice your weight', 'The wet coat is as thick as a blanket', 'The floor by the bench is slippery'],
     bands: [band(1, 5, 'Your fist meets his elbow and your knuckles split', 'fail', 'hurt'), band(6, 13, 'You miss and the stool goes over', 'fail'),
-      band(14, 19, 'It lands on his arm and hardly moves him', 'partial'), band(20, 20, 'It catches his lip and he steps back', 'success')],
+      band(14, 19, 'It lands on his arm and hardly moves him', 'partial'), band(20, 20, 'It catches his lip and his head goes back', 'success')],
     then: [
       [OA('Oskar rubs his elbow and looks at it.'), B('Two of your knuckles are split. They sting where the air gets to them.'), O('What was that for.'), M('Not in here. Not with the pot on.')],
       [W('The stool rolls under the table. Soup slops over the side of the pot.'), O('Sit down before you hurt yourself.')],
-      [OA('Oskar puts one hand out flat and leaves it there.'), O("That's one. I'd leave it at one."), B('Your wrist aches where it bent.')],
+      [OA('Oskar puts one hand out flat and leaves it there.'), O("I've only been sat here. I've been sat here with my sock."), B('Your wrist aches where it bent.')],
       [W('There is blood on Oskar’s lip. He touches it and wipes his thumb on the sock.'), M('Out in the yard, the pair of you.'), O("I'm not going in the yard. I've one boot on.")],
     ],
   },
   punchMara: {
     target: 'mara', why: ['She has a table to keep between you', 'There is a hot pot in the way', 'Oskar is within reach of you'],
-    bands: [band(1, 5, 'You catch the pot and scald your wrist', 'fail', 'hurt'), band(6, 11, 'She steps back and you hit the shelf', 'fail'),
-      band(12, 18, 'It catches her shoulder and she sits down hard', 'partial'), band(19, 20, 'It lands square and she drops the ladle', 'success')],
+    bands: [band(1, 5, 'You catch the pot and scald your wrist', 'fail', 'hurt'), band(6, 13, 'She steps back and you hit the shelf', 'fail'),
+      band(14, 19, 'It catches her shoulder and knocks her into the shelf', 'partial'), band(20, 20, 'It lands on her cheek and she drops the ladle', 'success')],
     then: [
       [B('The skin on your wrist is red and very hot.'), W('Barley runs across the stove top and starts to smoke.'), M("That was everybody's supper.")],
       [W('Two jars come off the shelf. One of them breaks.'), OA('Oskar is up, in one boot, between the table and the stove.'), O('No. Come on, now.')],
-      [MA('Mara stays down on the coal bucket with one hand on her shoulder.'), M("You can sleep in the stable. I don't care how wet it is.")],
+      [MA('Mara holds the shelf with one hand and her shoulder with the other.'), M("You can sleep in the stable. I don't care how wet it is.")],
       [W('The ladle goes under the stove. Mara holds the edge of the table and looks for it.'), O("That's enough. That's enough of that.")],
     ],
   },
   force: {
     target: null, why: ['The door is old oak', 'The lock is new', 'There is no room for a run at it'],
-    bands: [band(1, 6, 'The frame holds and your shoulder takes it', 'fail', 'hurt'), band(7, 13, 'The door holds and they both get up', 'fail'),
-      band(14, 18, 'The lock plate bends but does not give', 'partial'), band(19, 20, "The door gives a hand's width", 'success')],
+    bands: [band(1, 8, 'The frame holds and your shoulder takes it', 'fail', 'hurt'), band(9, 16, 'The door holds and they both get up', 'fail'),
+      band(17, 19, 'One screw in the lock plate works loose', 'partial'), band(20, 20, "The door gives a finger's width", 'success')],
     then: [
-      [B("Your shoulder has gone hot, and the arm won't lift past the elbow."), M("That's a door. You pay for doors.")],
+      [B("Your shoulder has gone hot, and the arm won't lift above your chest."), M("That's a door. You pay for doors.")],
       [MA('Mara has come round the table and is standing by the coal bucket.'), M("You've had a long day. Sit down."), O('She means it about doors.')],
-      [W('The lock plate has come away at one corner, and a screw lies on the flagstones.'), M('Oskar, shift that bench across.'), O("I've one boot on.")],
-      [W('Through the gap there is a made-up bed and a dry floor. The air smells of lamp oil.'), MA('Mara gets a hand to the door and pulls it to.'), M('Shut it. Leave it shut, please.')],
+      [W('A screw rolls across the flagstones and stops by the bucket. The lock plate sits a little crooked.'), M('Oskar, shift that bench across.'), O("I've one boot on.")],
+      [W('Through the gap there is the corner of a made-up bed and a strip of dry floor. The air smells of lamp oil.'), MA('Mara gets a hand to the door and pulls it to.'), M('Shut it. Leave it shut, please.')],
     ],
   },
   peek: {
@@ -328,7 +329,7 @@ const ROLLS = {
   push: {
     target: 'oskar', why: ['He is more than twice your weight', 'He is sitting down', 'Wet wool is hard to hold'],
     bands: [band(1, 6, 'He stays put and you go down on one knee', 'fail', 'hurt'), band(7, 14, 'Your grip slips on the wet wool', 'fail'),
-      band(15, 20, 'He shifts half a step along the bench', 'partial')],
+      band(15, 20, "He shifts a hand's width along the bench", 'partial')],
     then: [
       [B('Your kneecap has found the edge of a flagstone, and it throbs.'), O('Careful. That floor wants sanding.')],
       [OA('Oskar looks at his sleeve and straightens it.'), O('There are easier coats to pull.')],
@@ -346,7 +347,7 @@ const AGAIN = {
 
 function rollFor(t) {
   if (/\b(swim|cross|wade|jump|dive|go|walk|run)\b.*\b(river|water)\b/i.test(t)) return 'river';
-  if (/\b(punch|hit|slap|kick|strike|stab|attack|headbutt|swing at)\b/i.test(t) && !/\bdoor\b/i.test(t)) return /\b(mara|her|woman)\b/i.test(t) && !/\b(oskar|him)\b/i.test(t) ? 'punchMara' : 'punchOskar';
+  if (/\b(punch|hit|slap|kick|strike|stab|attack|headbutt|swing at)\b/i.test(t) && !/\b(punch|hit|slap|kick|strike|stab|attack)\b[^.,]*\bdoor\b/i.test(t)) return /\b(mara|her|woman)\b/i.test(t) && !/\b(oskar|him)\b/i.test(t) ? 'punchMara' : 'punchOskar';
   if (/\b(force|break|kick|shoulder|smash|ram|barge|charge|throw myself|push|pry|prise|pick)\b.*\b(door|lock)\b/i.test(t)) return 'force';
   if (/\b(sneak|slip|creep|try|open|turn|keyhole|peek|peer)\b.*\b(door|handle|back[- ]room|keyhole)\b/i.test(t)) return 'peek';
   if (/\b(take|steal|grab|snatch|pocket|slip)\b.*\b(bills?|papers?|spike)\b/i.test(t)) return 'bill';
@@ -362,6 +363,21 @@ const ASKS_ROOM = /\b(?:room|bed|attic|sleep|stay|lodging|night|key)\b/i;
 
 const said = (input) => input.player_says ?? input.player_does ?? '';
 const personIn = (t) => (/\b(oskar|lind|him|he|man|carter)\b/i.test(t) && !/\b(mara|her|she)\b/i.test(t) ? 'oskar' : 'mara');
+
+/** The same results with some of the good numbers moved to the mildest failure. */
+function harder(bands, fewer) {
+  const size = bands.map((b) => b.to - b.from + 1);
+  const mild = bands.findLastIndex((b) => b.tier === 'fail');
+  for (let k = 0; k < fewer; k += 1) {
+    let best = -1;
+    bands.forEach((b, i) => { if (b.tier !== 'fail' && size[i] > 0 && (best < 0 || size[i] > size[best])) best = i; });
+    if (best < 0) break;
+    size[best] -= 1;
+    size[mild] += 1;
+  }
+  let at = 1;
+  return bands.map((b, i) => { const from = at; at += size[i]; return { ...b, from, to: at - 1 }; }).filter((b) => b.to >= b.from);
+}
 
 function referee(d) {
   const say = 'player_says' in d.input;
@@ -379,9 +395,11 @@ function referee(d) {
   const id = rollFor(t);
   if (id) {
     const r = ROLLS[id];
-    const repeat = before('act', id);
-    const bands = repeat ? r.bands.map((b, i) => ({ ...b, from: i ? Math.min(20 - (r.bands.length - 1 - i), b.from + 1) : 1, to: i === r.bands.length - 1 ? 20 : Math.min(20 - (r.bands.length - 1 - i), b.to + 1) })) : r.bands;
-    for (let i = 1; i < bands.length; i += 1) bands[i] = { ...bands[i], from: bands[i - 1].to + 1 };
+    const good = (list) => list.reduce((n, b) => n + (b.tier === 'fail' ? 0 : b.to - b.from + 1), 0);
+    const earlier = d.earlier_attempts.filter((a) => a.kind === 'act' && a.attempt === id);
+    const repeat = earlier.length > 0;
+    const bands = repeat ? harder(r.bands, good(r.bands) - (earlier.at(-1).good_numbers - 2)) : r.bands;
+    if (good(bands) < 1 || bands.length < 3) return { ...out, attempt: id }; // nothing good is left to roll
     return { ...out, verdict: 'roll', attempt: id, target: r.target, danger: r.danger || null, why: r.why, bands, repeat, cost: repeat ? 'More noise, and they are both watching now' : null };
   }
   if (STUDY.test(t) && !/\b(window|river|door|floor|ceiling|room|bills?)\b/i.test(t)) {
@@ -415,6 +433,8 @@ function gm(d) {
     if (d.rolled.harm === 'hurt') condition = `Hurt: ${d.rolled.result.toLowerCase()}.`;
     if (id === 'river' && i === 2) items.splice(items.indexOf('bag') >>> 0, 1);
     if (id === 'bill' && i === 2) items.push('ferry bill for forty crowns');
+  } else if (!say && !d.lean && !d.READING && rollFor(t)) {
+    events = AGAIN.fail; // tried too often: no roll can help now
   } else if (d.READING) {
     const { character, tier } = d.READING;
     const detail = d.READING.detail || pick(`more-${character}-${tier}`, MORE[character][tier]);
@@ -464,7 +484,10 @@ function writer(d) {
   return { blocks };
 }
 
-const ANSWERS = { world: () => WORLD, referee, gm, writer };
+/** The scripted lines were checked by hand, so the demo's Checker has nothing to report. */
+const checker = () => ({ bad: [] });
+
+const ANSWERS = { world: () => WORLD, referee, gm, writer, checker };
 
 export function demoAnswer(role, data) { return ANSWERS[role](data); }
 

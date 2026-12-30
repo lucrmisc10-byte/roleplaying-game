@@ -1,11 +1,12 @@
 // The play screen. It draws what the engine holds and passes taps back; it decides nothing.
 import { bandFor } from '../dice.js';
+import { MAX_INPUT } from '../engine.js';
+import { playerWords } from '../state.js';
 import { button, h, hidden } from './dom.js';
 import { download, openMenu } from './menu.js';
 import { rollSheet } from './sheet.js';
-import { ERRORS, HANDED_BACK, NOT_SENT, waiting } from './words.js';
+import { countText, ERRORS, HANDED_BACK, NOT_SENT, waiting } from './words.js';
 
-const strip = (s) => s.replace(/^\s*["“”]([^"“”]*)["“”]\s*$/, '$1');
 
 export function createPlay(app, engine) {
   const { store } = app;
@@ -14,14 +15,15 @@ export function createPlay(app, engine) {
 
   // ---- Pieces of the story ----
 
-  const quoted = (text) => [h('b', { class: 'q' }, '“'), text, h('b', { class: 'q' }, '”')];
+  const quoted = (text, marks = true) => (marks ? [h('b', { class: 'q' }, '“'), text, h('b', { class: 'q' }, '”')] : [text]);
+  const said = (text) => { const w = playerWords(text); return quoted(w.text, w.marks); };
   const blockNode = (b) => {
     if (b.kind === 'npc') return h('p', { class: 'npc' }, h('b', { class: 'who' }, b.name), ' ', h('span', {}, quoted(b.text)));
     if (b.kind === 'body') return h('p', { class: 'body' }, h('span', { class: 'tag' }, 'Body'), ' ', h('em', {}, b.text));
     return h('p', { class: 'narrator' }, b.text);
   };
   const inputNode = (i) => (i.kind === 'say'
-    ? h('p', { class: 'pc say' }, hidden(`${name} says: `), quoted(strip(i.text)))
+    ? h('p', { class: 'pc say' }, hidden(`${name} says: `), said(i.text))
     : h('p', { class: 'pc do' }, hidden(`${name} does: `), i.text));
   const rollNode = (n, label) => h('p', { class: 'rolled' }, h('b', {}, `${n}:`), ` ${label}`);
   const thoughtNode = (t) => h('section', { class: 'think' }, h('p', { class: 'thought' }, t.text), h('p', { class: 'hint' }, 'Nobody in the story knows'));
@@ -40,10 +42,12 @@ export function createPlay(app, engine) {
   const think = button('Think it', () => send('think'), 'think-it');
   const act = button('Do it', () => send('do'), 'outlined');
   const say = button('Say it', () => send('say'), 'filled');
-  const dock = h('div', { class: 'dock' }, notice, text, h('div', { class: 'buttons' }, think, h('span', { class: 'gap' }), act, say));
+  const undoBox = h('div', { class: 'undo', hidden: true }, button('Undo', () => undo(), 'outlined wide'));
+  const count = h('p', { class: 'count', role: 'status' });
+  const dock = h('div', { class: 'dock' }, undoBox, notice, text, count, h('div', { class: 'buttons' }, think, h('span', { class: 'gap' }), act, say));
   const ending = h('div', { class: 'dock ended', hidden: true },
     button('Read from the start', () => { story.scrollTo({ top: 0 }); story.focus(); }, 'outlined'), button('New story', () => app.setup(), 'filled'));
-  const bar = button('Roll waiting', () => { small = false; render(); }, 'filled wide');
+  const bar = button('Back to the roll', () => openSheet(), 'filled wide');
   const barBox = h('div', { class: 'dock', hidden: true }, bar);
   const screen = h('div', { class: 'screen play' }, header,
     app.demo && h('p', { class: 'demo-note' }, 'Scripted demo. Replies are written in advance.'), story, dock, barBox, ending, announce);
@@ -61,6 +65,7 @@ export function createPlay(app, engine) {
   let pinned = true; // false once the player scrolls away by hand
   let clock = null;
   let closed = false;
+  let inMenu = false;
 
   const pieces = () => {
     const s = engine.story;
@@ -73,23 +78,31 @@ export function createPlay(app, engine) {
   };
   const toTop = (node) => {
     if (!node) return;
-    const top = story.scrollTop + node.getBoundingClientRect().top - story.getBoundingClientRect().top - 12;
+    let top = story.scrollTop + node.getBoundingClientRect().top - story.getBoundingClientRect().top - 12;
+    const own = node.querySelector('.pc');
+    const room = story.clientHeight;
+    if (own && own.offsetHeight > room * 0.4) top += own.offsetHeight - room * 0.3; // a very long one: show its end, and what came of it
     story.scrollTo({ top });
   };
 
   function errorNode(error) {
     const [message, actions] = ERRORS[error.kind] || ERRORS.unusable;
     const roll = engine.story.turn?.roll;
+    const lost = ['gone', 'stale'].includes(error.kind);
+    const more = lost ? [] : engine.canTakeBack ? ['takeBack'] : engine.story.turn?.stage === 'world' ? ['setup'] : [];
     const make = {
       again: () => button('Try again', () => engine.run(), 'filled'),
       key: () => button(error.kind === 'nokey' ? 'Enter key' : 'Change key', () => menu('key'), 'filled'),
       model: () => button('Change model', () => menu('model'), 'outlined'),
       credit: () => h('a', { class: 'outlined', href: 'https://openrouter.ai/settings/credits', target: '_blank', rel: 'noopener noreferrer' }, 'Open OpenRouter'),
       download: () => button('Download story as text', () => download(engine.story), 'outlined'),
+      setup: () => button('Back to setup', () => app.abandon(id), 'outlined'),
+      takeBack: () => button('Take it back', () => engine.takeBack(), 'outlined'),
+      fresh: () => button('New story', () => app.setup(), 'filled'),
       reload: () => button('Open the latest', () => app.openId(id), 'filled'),
     };
-    return h('div', { class: 'error', role: 'alert' }, h('p', {}, message, roll?.shown ? ` Your ${roll.n} stands.` : ''),
-      h('div', { class: 'two' }, actions.filter((a) => !app.demo || !['key', 'model', 'credit'].includes(a)).map((a) => make[a]())));
+    return h('div', { class: 'error', role: 'alert' }, h('p', {}, message, roll?.shown ? ` You still rolled ${roll.n}.` : ''),
+      h('div', { class: 'two' }, [...actions, ...more].filter((a) => !app.demo || !['key', 'model', 'credit'].includes(a)).map((a) => make[a]())));
   }
 
   function waitingNode() {
@@ -113,7 +126,6 @@ export function createPlay(app, engine) {
     const roll = turn?.roll?.shown ? turn.roll : null;
     return h('section', { class: 'turn live' },
       input && inputNode(input),
-      engine.held && h('div', { class: 'undo' }, button('Undo', undo, 'outlined')),
       roll && rollNode(roll.n, bandFor(roll.bands, roll.n).label),
       engine.busy ? waitingNode() : error ? errorNode(error) : null);
   }
@@ -144,8 +156,13 @@ export function createPlay(app, engine) {
 
     const back = engine.takeReturned();
     if (back !== null) putBack(back);
-    if (engine.error?.giveBack) { putBack(engine.error.giveBack); delete engine.error.giveBack; notice.textContent = NOT_SENT; engine.clearError(); return; }
-    if (s.returned) notice.textContent = HANDED_BACK[s.returned.code](name);
+    if (engine.error?.giveBack) {
+      putBack(engine.error.giveBack);
+      delete engine.error.giveBack;
+      if (engine.error.kind === 'storage') { notice.textContent = NOT_SENT; engine.clearError(); } else render();
+      return;
+    }
+    if (s.returned) notice.textContent = HANDED_BACK[s.returned.code]?.(name) || '';
     else if (engine.held || s.turn) notice.textContent = '';
     if (!engine.held && s.turn?.input) saveDraft(); // the sent words now live in the story, so the draft can let go of them
 
@@ -159,31 +176,47 @@ export function createPlay(app, engine) {
     dock.hidden = s.dead || (rolling && small);
     ending.hidden = !s.dead;
     barBox.hidden = !(engine.waitingForRoll && small);
-    const off = !engine.open || !text.value.trim();
-    for (const b of [think, act, say]) b.disabled = off;
+    undoBox.hidden = !engine.held;
+    const length = text.value.trim().length;
+    count.textContent = countText(length, MAX_INPUT);
+    think.disabled = !engine.open || !length;
+    act.disabled = think.disabled || length > MAX_INPUT;
+    say.disabled = act.disabled;
   }
 
   function drawRoll() {
+    if (inMenu) return; // it can wait until the menu closes
     if (engine.waitingForRoll && !small && !sheet) {
       const { turn } = engine.story;
       sheet = rollSheet({
-        title: strip(turn.input.text), roll: turn.roll, cost: turn.cost, spinMs: app.spinMs,
+        title: playerWords(turn.input.text).text, roll: turn.roll, cost: turn.cost, spinMs: app.spinMs,
         onRoll() {
           revealing = true;
+          app.back.set('roll', () => {}); // the die is in the air; there is nothing to close
           const n = engine.tapRoll();
           if (n === null) { revealing = false; closeSheet(); render(); }
           return n;
         },
-        onShrink() { closeSheet(); small = true; render(); bar.focus(); },
+        onShrink: shrinkSheet,
         onDone() { if (closed) return; revealing = false; closeSheet(); render(); story.focus({ preventScroll: true }); },
       });
       behind.forEach((x) => { x.inert = true; });
       screen.append(sheet);
       sheet.querySelector('h2').focus();
+      app.back.set('roll', shrinkSheet);
     } else if (!engine.waitingForRoll) {
       small = false;
+      app.back.set('roll', null);
       if (sheet) closeSheet();
     }
+  }
+  function openSheet() { small = false; render(); }
+  function shrinkSheet() {
+    closeSheet();
+    small = true;
+    render();
+    bar.focus();
+    app.back.set('roll', openSheet);
   }
   function closeSheet() {
     sheet?.remove();
@@ -215,7 +248,7 @@ export function createPlay(app, engine) {
         text.value = '';
         story.lastElementChild.scrollIntoView({ block: 'nearest' });
         notice.textContent = '';
-      } else if (engine.error) { notice.textContent = NOT_SENT; engine.clearError(); }
+      } else if (engine.error?.kind === 'storage') { notice.textContent = NOT_SENT; engine.clearError(); }
     } else if (engine.submit(kind, words)) {
       text.value = '';
       notice.textContent = '';
@@ -232,7 +265,8 @@ export function createPlay(app, engine) {
     if (words !== null) { putBack(words); drawDock(); text.focus(); }
   }
   function menu(start) {
-    openMenu(app, engine, { host: screen, behind, start, back: () => { render(); menuButton.focus(); } });
+    inMenu = true;
+    openMenu(app, engine, { host: screen, behind, start, back: () => { inMenu = false; render(); menuButton.focus(); } });
   }
 
   text.addEventListener('input', () => { grow(); drawDock(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 250); });
