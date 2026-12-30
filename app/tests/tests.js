@@ -8,6 +8,7 @@ import { conform, parseReply } from '../js/reply.js';
 import { PROMPTS, SCHEMAS } from '../js/prompts.js';
 import { applyWorld, assemble, asText, cheatText, checkCheat, checkGm, checkReferee, checkWorld, minutes, newStory, playerWords } from '../js/state.js';
 import { createStore } from '../js/storage.js';
+import { TEMPLATES } from '../js/templates.js';
 import { createApp } from '../js/ui/app.js';
 import { countText, priceText, waiting } from '../js/ui/words.js';
 
@@ -315,10 +316,112 @@ group('Bad replies, for every call', () => {
     g.done();
   });
   test('no module puts HTML into the page', async () => {
-    for (const f of ['ui/app', 'ui/dom', 'ui/menu', 'ui/play', 'ui/setup', 'ui/sheet', 'ui/words', 'engine', 'state', 'demo', 'main']) {
+    for (const f of ['ui/app', 'ui/dom', 'ui/menu', 'ui/play', 'ui/setup', 'ui/sheet', 'ui/words', 'engine', 'state', 'demo', 'main', 'templates']) {
       const src = await (await fetch(`../js/${f}.js`)).text();
       ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src), f);
     }
+  });
+});
+
+group('Ready-made stories', () => {
+  const MODEL = { id: 'a/b', name: 'A', context: 64000, priceIn: 0, priceOut: 0 };
+  /** The setup of the real game, with a key in hand and a model chosen. */
+  const open = (storage = fakeStorage()) => {
+    const root = document.createElement('div');
+    stage.append(root);
+    const store = createStore(storage, 'rpg.');
+    if (!store.setup()) store.saveSetup({ model: MODEL });
+    const net = fakeNet({});
+    const app = createApp({ root, storage, fetch: net.fetch, sleep: noSleep, holdMs: 0, spinMs: 0 });
+    app.setKey(KEY, false);
+    app.start();
+    const find = (l) => [...root.querySelectorAll('button')].find((b) => b.textContent.startsWith(l));
+    return {
+      root, app, net, store, storage, find,
+      tap: (l) => { const b = find(l); ok(b, `no button ${l}`); b.click(); },
+      name: () => root.querySelector('input[type=text]').value,
+      rename: (v) => { const i = root.querySelector('input[type=text]'); i.value = v; i.dispatchEvent(new Event('input')); },
+      done: () => { app.close(); root.remove(); },
+    };
+  };
+  test('each one is complete, short enough, and has its own id', () => {
+    eq(TEMPLATES.map((t) => t.id), ['skyrim', 'lotr', 'potter']);
+    for (const t of TEMPLATES) {
+      eq(Object.keys(t.setup).sort(), Object.keys(DEMO_SETUP).sort(), t.id);
+      ok(Object.values(t.setup).every((v) => v.trim()), `${t.id} has an empty field`);
+      ok(Object.values(t.setup).join('').length < 6000, `${t.id} is too long`);
+    }
+  });
+  test("they say nothing of what the PC thinks, feels or wants, and don't promise a liar", () => {
+    for (const { id, setup } of TEMPLATES) {
+      const text = [setup.body, setup.skills, setup.habits, setup.past].join(' ');
+      ok(!/\b(?:feels?|wants to|hopes?|fears?|loves?|hates?|believes?|thinks?|worr(?:y|ies|ied)|misses)\b/i.test(text), id);
+      ok(!/\b(?:lying|liar|lies to)\b/i.test(Object.values(setup).join(' ')), id);
+    }
+  });
+  test('the PC rule knows their names', () => {
+    for (const { setup } of TEMPLATES) {
+      const first = setup.name.split(' ')[0];
+      for (const n of [setup.name, first]) ok(bluntProblem(`${n} nods and agrees.`, { pcName: setup.name, npcNames: ['Mara Fenn'] }), n);
+      eq(bluntProblem('Mara Fenn nods.', { pcName: setup.name, npcNames: ['Mara Fenn'] }), null);
+    }
+  });
+  test('one tap fills in everything, and the story begins with exactly that', async () => {
+    for (const t of TEMPLATES) {
+      const g = open();
+      g.tap(t.title);
+      eq(g.name(), t.setup.name);
+      g.tap('Start now');
+      eq(g.app.play.engine.story.setup, t.setup);
+      eq(g.app.play.engine.story.model.id, 'a/b');
+      await until(() => !g.app.play.engine.busy);
+      const sent = JSON.stringify(g.net.log.map((x) => x.body));
+      ok(sent.includes(t.setup.name), 'the character was not sent');
+      ok(!sent.includes('kept'), 'another draft was sent');
+      g.done();
+    }
+  });
+  test("looking at a ready-made one never loses the player's own text, even after a reload", () => {
+    let g = open();
+    g.tap('Write your own');
+    g.rename('Zoe Quill');
+    g.tap('Back');
+    g.tap('Skyrim');
+    g.rename('Hilde');
+    g.done();
+    g = open(g.storage);
+    ok(g.root.textContent.includes('Zoe Quill'));
+    g.tap('Harry Potter');
+    eq(g.name(), 'Callum Thwaite');
+    g.tap('Back');
+    g.tap('Carry on with your own');
+    eq(g.name(), 'Zoe Quill');
+    g.tap('Back');
+    g.tap('Skyrim');
+    eq(g.name(), 'Hilde');
+    g.tap('Back');
+    g.tap('Put the original back');
+    ok(!g.find('Put the original back'));
+    g.tap('Skyrim');
+    eq(g.name(), 'Ragna Cold-Oar');
+    g.tap('Back');
+    g.tap('Carry on with your own');
+    eq(g.name(), 'Zoe Quill');
+    g.done();
+  });
+  test("an older half-written setup is still there, as the player's own", () => {
+    const storage = fakeStorage();
+    createStore(storage, 'rpg.').saveSetup({ ...DEMO_SETUP, name: 'Old Draft', model: MODEL });
+    const g = open(storage);
+    ok(g.root.textContent.includes('Old Draft'));
+    g.tap('Carry on with your own');
+    eq(g.name(), 'Old Draft');
+    g.done();
+  });
+  test("the scripted demo doesn't offer them", async () => {
+    const g = await appGame({ start: false });
+    ok(!g.root.textContent.includes('Skyrim'));
+    g.done();
   });
 });
 
@@ -629,6 +732,7 @@ group('Thoughts, secrets and the key', () => {
     look();
     tap('A');
     tap('Use this model');
+    tap('Write your own');
     const name = root.querySelector('input[type=text]');
     name.value = 'Ilse Roke';
     name.dispatchEvent(new Event('input'));

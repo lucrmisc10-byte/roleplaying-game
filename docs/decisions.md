@@ -4,6 +4,12 @@ What the owner has settled, newest first. Only the owner's choices go here; an a
 
 Format: date, decision, the reason, and what was rejected.
 
+## 2026-12-30: Ready-made stories
+
+The game offers prefab starts with a character and a world: one in Skyrim, one in *The Lord of the Rings*, one in *Harry Potter*.
+
+*The build team's choices, open to change: the player characters are new people, famous characters stay offstage unless the player brings them in, and everything can be edited before the story begins.*
+
 ## 2026-12-30: What cheat mode can do
 
 *The build team's reading of the owner's request, open to change. The owner's words: a cheat mode "where I can help route the story".*
