@@ -12,6 +12,6 @@ Characters have hidden thoughts and don't always act on them. Dice decide how th
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1
 ```
 
-Then open <http://localhost:47615/?demo> for a short scripted story that needs no key, or <http://localhost:47615/> to play with your own OpenRouter key. Tests are at <http://localhost:47615/tests/>.
+Then open <http://localhost:47615/?demo> for a short scripted story that needs no key, or <http://localhost:47615/> to play with your own OpenRouter key. Tests are at <http://localhost:47615/tests/>. Open them in a new tab, because they press Back.
 
 What we are building: [docs/vision.md](docs/vision.md). How it works: [docs/design.md](docs/design.md).

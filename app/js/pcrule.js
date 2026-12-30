@@ -246,6 +246,8 @@ export function spokenOnly(line, { speaker = '', names = [] } = {}) {
   let broken = false;
   for (let m; (m = /^(?:\*[^*]*\*|\([^)]*\)|\[[^\]]*\]|_[^_]*_)\s*/.exec(t));) { broken = true; t = t.slice(m[0].length); }
 
+  t = t.replace(/\s*\([^)]*\)/g, () => { broken = true; return ''; }); // an aside goes, the rest of the line stays
+
   const cuts = [/[*([\n]|(?:^|\s)_(?=\p{L})/u.exec(t)?.index];
   let open = 0;
   for (const m of t.matchAll(/["“”«»„]/g)) {

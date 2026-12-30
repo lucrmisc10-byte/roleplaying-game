@@ -1,6 +1,6 @@
 import { group, test, ok, eq, fails, until, fakeStorage, fakeNet, reply, http, knownMisses, spoken, run } from './harness.js';
 import { DEMO_MODEL, DEMO_SETUP, demoAnswer } from '../js/demo.js';
-import { bandProblems, goodNumbers, leanFor, readTier, rollD20 } from '../js/dice.js';
+import { bandProblems, goodNumbers, leanFor, readTier, rollD20, rollTextProblem } from '../js/dice.js';
 import { createEngine, MAX_INPUT } from '../js/engine.js';
 import { createClient, pickModel, reasoningFor } from '../js/openrouter.js';
 import { bluntProblem, leakTest, sentenceProblem, splitSentences, spokenOnly, withoutBad } from '../js/pcrule.js';
@@ -800,10 +800,10 @@ group('The Checker', () => {
     g.e.tapRoll();
     await until(() => !g.e.busy);
     const all = g.net.log.filter((x) => x.role === 'checker');
-    eq(Object.keys(all[0].data), ['pc_name', 'sentences'], 'opening');
+    eq(Object.keys(all[0].data), ['pc_name', 'pc_look', 'characters', 'sentences'], 'opening');
     const { data } = all.at(-1);
     eq([data.pc_name, data.input, data.result], ['Ilse Roke', { player_does: 'punch him' }, 'It glances off his arm']);
-    eq(Object.keys(data).sort(), ['input', 'pc_name', 'result', 'sentences']);
+    eq(Object.keys(data).sort(), ['characters', 'input', 'pc_look', 'pc_name', 'result', 'sentences'].sort());
     eq(data.sentences, [{ n: 1, kind: 'narrator', text: 'The lamp smokes.' }, { n: 2, kind: 'speech', text: 'Mind that.' }]);
   });
   test('the opening is checked too', async () => {
@@ -843,6 +843,28 @@ group('The Checker', () => {
     g.net.script.referee = always(new TypeError('offline'));
     await g.play('do', 'wait');
     eq([g.e.error.kind, g.e.canTakeBack], ['offline', false]);
+  });
+  test('a spoken line flagged at the first look stays out after the rewrite', async () => {
+    const seen = [];
+    const once = (d) => {
+      const s = d.sentences.find((x) => x.kind === 'speech');
+      seen.push(1);
+      return { bad: seen.length === 1 ? [{ n: s.n, why: 'pc_action' }, { n: 1, why: 'pc_action' }] : [] };
+    };
+    const g = await game();
+    const line = { id: 'e2', actor: 'mara', type: 'speech', text: 'So off to the yard we both went.' };
+    Object.assign(g.net.script, {
+      gm: [gmAnswer({ events: [{ id: 'e1', actor: 'world', type: 'act', text: 'The lamp smokes.' }, line] })],
+      writer: always({ blocks: [{ kind: 'narrator', ref: null, text: 'The lamp smokes.' }, { kind: 'npc', ref: 'e2', text: '' }] }), checker: always(once),
+    });
+    await g.play('do', 'wait');
+    eq(g.e.error, null);
+    ok(!JSON.stringify(g.e.story.log.at(-1).blocks).includes('off to the yard'));
+  });
+  test('an aside in a spoken line goes, the rest stays', () => eq(spokenOnly("Mind that (it's hot), and sit.", { speaker: 'Mara Fenn', names: [] }).text, 'Mind that, and sit.'));
+  test('roll results that give way for the PC are refused', () => {
+    for (const s of ['You hand over the purse', 'You lose your nerve', 'You drop the knife and let him pass']) ok(rollTextProblem(s), s);
+    for (const s of ['You drop the knife', 'You miss and hit the wall', 'He takes the purse', 'You lose your footing']) eq(rollTextProblem(s), null, s);
   });
   test('the blunt tier holds even when the Checker finds nothing', async () => eq(shownText(await turn(['The lamp smokes. You nod.'], always({ bad: [] }))), 'The lamp smokes.'));
   test('Stop during the check keeps the stage', async () => {
@@ -892,7 +914,7 @@ group('Spoken lines hold only speech', () => {
     'Come on, then.” You nod. “Mind the step.': 'Come on, then.',
     "Come on, then.' You nod and follow her. 'Mind the step.": 'Come on, then.',
     'Come on. *You nod and follow.* Mind the step.': 'Come on.',
-    'Come on. (You follow her.) Mind the step.': 'Come on.',
+    'Come on. (You follow her.) Mind the step.': 'Come on. Mind the step.',
     'Come on. [Ilse follows.] Mind the step.': 'Come on.',
     '*wipes her hands* Come on, then.': 'Come on, then.',
     'Come on, then.\nIlse: All right, I will.': 'Come on, then.',
