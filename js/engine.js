@@ -75,7 +75,11 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
             extra: { your_last_blocks: blocks.map(({ kind, ref, text }) => ({ kind, ref: ref || null, text: kind === 'npc' ? '' : text })) },
             fix: prose.slice(0, 8).map((b) => `${WHY[b.why] || WHY.pc_action}: ${lines[b.n - 1].text}`),
           }));
+          const said = new Set(bad.map((b) => lines[b.n - 1]).filter((s) => s.kind === 'speech').map((s) => s.text));
           bad = await judge(again, signal);
+          for (const s of numbered(again)) { // a spoken line flagged once stays out, even if the second look misses it
+            if (s.kind === 'speech' && said.has(s.text) && !bad.some((b) => b.n === s.n)) bad.push({ n: s.n, why: 'pc_action' });
+          }
           blocks = again;
         } catch (e) {
           if (!(e instanceof GameError) || e.kind === 'stopped') throw e;

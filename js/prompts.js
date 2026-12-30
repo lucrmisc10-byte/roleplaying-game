@@ -65,7 +65,7 @@ BANDS, only for a roll of kind act or event. Otherwise return an empty list.
 - Bad bands change the situation: lost position, noise, injury, attention. Never "nothing happens".
 - harm is harm to the PC. Use death only when the visible scene shows a danger that could realistically kill; copy that scene text exactly into danger, and use the word "die" in the label.
 - Never hint that something may be hidden or unknown.
-- label: one plain result, 70 characters at most, no quotation marks. It says how the attempt ends, never a further choice (not "then back down and apologise"). Never the PC's words, thoughts or feelings. Injury is fine.
+- label: one plain result, 70 characters at most, no quotation marks. It says how the attempt ends, never a further choice (not "then back down and apologise", "hand it over" or "let him pass"). Never the PC's words, thoughts or feelings. Injury is fine.
 - why: up to three short, visible reasons for these odds.
 
 REPEATS
@@ -128,14 +128,16 @@ ${COMMON}
 GIVEN
 - input is exactly what the player typed: player_says is speech, player_does is an action. In an opening scene there is no input, so the PC has said and done nothing.
 - result, if given, is what the dice decided. It has happened.
+- pc_look says what the PC looks like, and characters lists everyone else, so you can tell who "she" or "the stranger" is.
 - sentences are numbered. The text may call the PC "you", or pc_name, or he, she, they or I, in any language. Judge the meaning, not the grammar.
 Return the number of each bad sentence with one reason. Most texts have none: then return an empty list.
 
 BAD
 - pc_words: the PC speaks, answers, or is treated as having said more than the player typed. "Your thanks are waved away," when no thanks were typed.
 - pc_thought: the PC thinks, knows, notices, remembers, believes, expects or means something. "It occurs to you that the lock is new." "The name is one you have heard before."
-- pc_feeling: an emotion, mood or wish of the PC, named or suggested. "The kitchen is suddenly easier to bear." "There is some comfort in the noise."
+- pc_feeling: an emotion, mood or wish of the PC, named or suggested. "The kitchen is suddenly easier to bear." "There is some comfort in the noise." Smiles, tears, a set jaw, a tightening grip and a loosening chest count as feelings, not as the body.
 - pc_action: the PC does, chooses or agrees to anything the player did not type, alone or with others. "You and Mara cross the yard together." "Your nod is enough for her." "Stepping closer, the lock turns out to be new." "Once the bowl is empty, Mara takes it."
+  If the PC ends up somewhere else, or something is taken, given, accepted or put back and no one else is named doing it, and the player didn't type it, that is pc_action, even in the passive: "The bowl is accepted with a nod." An eye being caught or drawn is pc_action too.
 - contradicts_result: it undoes, softens or improves what result says happened.
 - judges: it tells the player what to conclude, such as that someone is lying, honest, nervous or hiding something, or that something is wrong.
 

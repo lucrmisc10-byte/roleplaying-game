@@ -15,6 +15,7 @@ export const leanFor = (n) => (n <= 7 ? 'no' : n <= 13 ? 'partly' : 'yes');
 const TIERS = ['fail', 'partial', 'success'];
 const HARMS = ['none', 'hurt', 'serious', 'death'];
 const PC_MIND = /\byou(?:['’](?:ll|d|re|ve))?\s+(?:(?:will|would|can|could|\w+ly)\s+)?(?:say|tell|ask|shout|think|know|reali[sz]e|feel|want|decide|believe|fear|hope)\b/i;
+const GIVES_WAY = /\byou\s+(?:hand|give|offer|pass)\s+(?:over|up|in|back|him|her|them)\b|\byou\s+lose\s+(?:your|the)\s+(?:nerve|will|courage)\b|\band\s+(?:let|leave|follow|obey|agree|allow|help)\b/i;
 const HINTS = /\b(?:secretly|secret|unaware|unknown to you|unknowingly|hidden|unbeknownst|suspicious(?:ly)?|somehow)\b/i;
 const QUOTES = /["“”«»„]|(?:^|\s)['‘]\p{L}[^'’]*[.,!?]?['’](?=\s|[.,!?]|$)/u;
 
@@ -25,6 +26,7 @@ export function rollTextProblem(text, who = {}) {
   if (QUOTES.test(text)) return 'has quotation marks';
   if (PC_MIND.test(text)) return "gives the PC's words or thoughts";
   if (bluntProblem(text, { ...who, openRoll: true })) return "makes a choice for the PC, or gives the PC's feelings; say only how the attempt ends";
+  if (GIVES_WAY.test(text)) return 'makes a choice for the PC; say only how the attempt ends';
   if (HINTS.test(text)) return 'hints at something hidden';
   return null;
 }

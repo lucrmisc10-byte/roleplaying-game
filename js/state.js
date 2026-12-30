@@ -104,8 +104,10 @@ export const requestData = {
     };
   },
   /** No secrets, no thoughts, and nothing about how a secret roll went. */
-  checker: ({ setup, turn }, { sentences }) => ({
+  checker: ({ setup, turn, world }, { sentences }) => ({
     pc_name: setup.name,
+    pc_look: world.pc.look,
+    characters: world.npcs.map((n) => n.name),
     ...(turn.input && { input: typed(turn.input) }),
     ...(turn.roll && { result: bandResult(turn.roll).result }),
     sentences: sentences.map(({ n, kind, text }) => ({ n, kind, text })),
@@ -204,8 +206,12 @@ export function checkWorld(answer, last, story) {
     ctx: { pcName: story.setup.name, npcNames: w.npcs.map((n) => n.name), openRoll: false },
   });
   errors.push(...cleaned.errors);
-  return { errors, value: { ...w, title, opening: cleaned.events } };
+  const pc = { ...w.pc, condition: tells(w.pc.condition) ? '' : w.pc.condition };
+  return { errors, value: { ...w, pc, title, opening: cleaned.events } };
 }
+
+/** The PC's condition is for injuries and the like. The referee sees it, so it must not say what the PC has been told. */
+const tells = (s) => /\b(?:unaware|unknowing\w*|secret\w*|truth|liars?|lied|is lying|are lying|(?:doesn['’]t|does not|don['’]t) (?:know|reali[sz]e|suspect))\b/i.test(s);
 
 export function checkReferee(r, last, story) {
   if (r.verdict !== 'roll') return { errors: [], value: r };
@@ -330,7 +336,7 @@ export function applyGm(story, g) {
   const steps = new Set(w.thread.steps.map((s) => s.id));
   w.stepsDone = [...new Set([...w.stepsDone, ...g.steps_done.filter((s) => steps.has(s))])];
   w.marks = [...w.marks.filter((m) => !g.used_marks.includes(m)), ...g.new_marks.filter((m) => m.trim())];
-  w.pc = { ...w.pc, condition: g.pc.condition, items: g.pc.items };
+  w.pc = { ...w.pc, condition: tells(g.pc.condition) ? w.pc.condition : g.pc.condition, items: g.pc.items };
   w.scene = g.scene;
   w.quiet = g.something_changed ? 0 : w.quiet + 1;
   // The dice decide death, not the model: the rolled band is final either way.
