@@ -2,11 +2,23 @@
 import { ask } from './calls.js';
 import { rollD20 } from './dice.js';
 import { GameError } from './errors.js';
+import { bluntProblem } from './pcrule.js';
 import {
-  applyGm, applyReferee, applyWorld, assemble, finishTurn, flagged, revealRoll, scrub,
+  applyGm, applyReferee, applyWorld, assemble, finishTurn, flaggedBy, numbered, scrub, takeBack, throwDie, undecided,
 } from './state.js';
 
 export const HOLD_MS = 2000;
+export const MAX_INPUT = 2000; // letters in one Say or Do; thoughts may be longer
+const NO_ANSWER = new Set(['refused', 'unusable', 'model']); // the model can't deal with this input, so waiting won't help
+
+const WHY = {
+  pc_words: "This sentence puts words in the PC's mouth",
+  pc_thought: "This sentence gives the PC's thoughts",
+  pc_feeling: "This sentence gives the PC's feelings",
+  pc_action: 'This sentence acts or chooses for the PC',
+  contradicts_result: 'This sentence contradicts result',
+  judges: 'This sentence tells the player what to conclude',
+};
 
 export function createEngine({ story: first, store, client, roll = rollD20, holdMs = HOLD_MS, onChange = () => {} }) {
   let story = first;
@@ -53,23 +65,35 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
     async writer(signal) {
       const put = (a) => assemble(a.blocks, story.turn.events, story.world.npcs);
       let blocks = put(await ask(client, 'writer', story, { signal }));
-      const bad = flagged(blocks, story);
-      if (bad.length) {
+      let bad = await judge(blocks, signal);
+      const lines = numbered(blocks);
+      const prose = bad.filter((b) => lines[b.n - 1].kind !== 'speech'); // the Writer can't change what a character says
+      if (prose.length) {
         try {
-          const again = await ask(client, 'writer', story, {
+          const again = put(await ask(client, 'writer', story, {
             signal,
             extra: { your_last_blocks: blocks.map(({ kind, ref, text }) => ({ kind, ref: ref || null, text: kind === 'npc' ? '' : text })) },
-            fix: bad.slice(0, 8).map((s) => `This sentence speaks, thinks, feels, judges or acts for the PC: ${s}`),
-          });
-          blocks = put(again);
+            fix: prose.slice(0, 8).map((b) => `${WHY[b.why] || WHY.pc_action}: ${lines[b.n - 1].text}`),
+          }));
+          bad = await judge(again, signal);
+          blocks = again;
         } catch (e) {
           if (!(e instanceof GameError) || e.kind === 'stopped') throw e;
           // The rewrite is a courtesy. Without it, the flagged sentences are simply taken out.
         }
       }
-      commit((s) => finishTurn(s, scrub(blocks, s)));
+      commit((s) => finishTurn(s, scrub(blocks, bad, s)));
     },
   };
+
+  /** What must not be shown. If the Checker can't answer, the turn waits: unchecked text never reaches the player. */
+  async function judge(blocks, signal) {
+    const sentences = numbered(blocks);
+    if (!sentences.length) return [];
+    const blunt = flaggedBy(bluntProblem, sentences, story);
+    const checked = await ask(client, 'checker', story, { signal, sentences });
+    return [...checked, ...blunt.filter((b) => !checked.some((c) => c.n === b.n))];
+  }
 
   async function work() {
     try {
@@ -109,7 +133,7 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
     },
     submit(kind, text) {
       const t = text.trim();
-      if (!engine.open || !t || !['say', 'do'].includes(kind)) return false;
+      if (!engine.open || !t || t.length > MAX_INPUT || !['say', 'do'].includes(kind)) return false;
       error = null;
       held = { kind, text: t };
       timer = setTimeout(engine.commitHeld, holdMs);
@@ -150,10 +174,10 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
       changed();
       return !error;
     },
-    /** The player taps Roll. Returns the number, which was saved before the list was ever shown. */
+    /** The player taps Roll. The number is thrown now, saved, and only then returned to be shown. */
     tapRoll() {
       if (!engine.waitingForRoll || running) return null;
-      try { commit(revealRoll); } catch (e) {
+      try { commit((s) => throwDie(s, roll)); } catch (e) {
         error = { kind: e.kind || 'storage' };
         changed();
         return null;
@@ -168,6 +192,14 @@ export function createEngine({ story: first, store, client, roll = rollD20, hold
       if (!r || r.taken) return null;
       try { commit((s) => { s.returned.taken = true; }, { keep: false }); } catch { story.returned.taken = true; }
       return r.text;
+    },
+    /** True after a failure while nothing has been decided, whether or not a secret roll was made. */
+    get canTakeBack() { return NO_ANSWER.has(error?.kind) && !running && !unsaved && undecided(story); },
+    takeBack() {
+      if (!engine.canTakeBack) return false;
+      try { commit(takeBack, { keep: false }); error = null; } catch (e) { error = { kind: e.kind || 'storage' }; }
+      changed();
+      return !error;
     },
     clearError() { error = null; changed(); },
     setModel(model) {

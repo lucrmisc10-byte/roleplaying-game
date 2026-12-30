@@ -1,4 +1,5 @@
 // Dice. All rolls are made here, by the app, never by a model.
+import { bluntProblem } from './pcrule.js';
 
 const LIMIT = Math.floor(2 ** 32 / 20) * 20;
 
@@ -19,19 +20,23 @@ const QUOTES = /["“”«»„]|(?:^|\s)['‘]\p{L}[^'’]*[.,!?]?['’](?=\s|[
 
 const plain = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
 
-/** Text beside the dice (labels, reasons, costs) must not speak for the PC or hint at secrets. */
-export function rollTextProblem(text) {
+/** Text beside the dice (labels, reasons, costs) says how things end. It must not speak or choose for the PC, or hint at secrets. */
+export function rollTextProblem(text, who = {}) {
   if (QUOTES.test(text)) return 'has quotation marks';
   if (PC_MIND.test(text)) return "gives the PC's words or thoughts";
+  if (bluntProblem(text, { ...who, openRoll: true })) return "makes a choice for the PC, or gives the PC's feelings; say only how the attempt ends";
   if (HINTS.test(text)) return 'hints at something hidden';
   return null;
 }
 
+/** How many of the 20 numbers go at least partly the PC's way. */
+export const goodNumbers = (bands) => bands.reduce((n, b) => n + (b.tier === 'fail' ? 0 : chance(b)), 0);
+
 /**
  * Problems with a referee's list of results; an empty list means it can be used.
- * `scene` is the text the player can see, `cost` is what a repeat costs.
+ * `scene` is the text the player can see, `cost` is what a repeat costs, `most` is how many good numbers an unchanged repeat may have.
  */
-export function bandProblems(bands, { danger = null, scene = '', repeat = false, changed = null, cost = null } = {}) {
+export function bandProblems(bands, { danger = null, scene = '', repeat = false, changed = null, cost = null, most = null, who = {} } = {}) {
   if (!Array.isArray(bands)) return ['bands must be a list'];
   const out = [];
   if (bands.length < 3 || bands.length > 5) out.push('there must be 3 to 5 bands');
@@ -58,7 +63,7 @@ export function bandProblems(bands, { danger = null, scene = '', repeat = false,
     const label = typeof b.label === 'string' ? b.label.trim() : '';
     if (!label) out.push(`${at} has no label`);
     if (label.length > 70) out.push(`${at} label is over 70 characters`);
-    const bad = rollTextProblem(label);
+    const bad = rollTextProblem(label, who);
     if (bad) out.push(`${at} label ${bad}`);
     const saysDie = /\b(?:die|dies|dead|killed|kills you)\b/i.test(label);
     if (h === 3) {
@@ -68,7 +73,8 @@ export function bandProblems(bands, { danger = null, scene = '', repeat = false,
     } else if (saysDie) out.push(`${at} label says someone may die but its harm is not death`);
   });
   if (expected !== 21) out.push('the bands must cover 1 to 20');
-  if (tiers.size < 2) out.push('there must be at least two different tiers');
+  if (tiers.size < 2 && most !== 0) out.push('there must be at least two different tiers');
+  if (most !== null && !out.length && goodNumbers(bands) > most) out.push(`an unchanged repeat must be harder: at most ${most} numbers may be partial or success`);
   if (repeat && !changed && !(cost && cost.trim())) out.push('an unchanged repeat needs a cost');
   return out;
 }

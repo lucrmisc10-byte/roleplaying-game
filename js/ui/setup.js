@@ -73,7 +73,7 @@ export function modelForm(app, current, done) {
   search.addEventListener('input', draw);
   load();
   return h('div', { class: 'model-form' },
-    field('Search', search, 'Stronger models play people better. Only models that can run this game are listed.'), status, list, h('div', { class: 'pinned' }, use));
+    field('Search', search, 'Dearer models usually play people better. Only models that can run this game are listed.'), status, list, h('div', { class: 'pinned' }, use));
 }
 
 export function createSetup(app, { message } = {}) {
@@ -109,7 +109,7 @@ export function createSetup(app, { message } = {}) {
   const long = () => {
     const chars = Object.keys(BLANK).reduce((n, k) => n + draft[k].length, 0);
     const room = app.demo ? Infinity : ((draft.model?.context || 32000) - 14000) * 3.5;
-    return chars > room ? h('p', { class: 'status' }, 'This is a lot of text for the model you chose. Nothing has been cut, but it may not be able to answer. A shorter version or a model with more room would be safer.') : null;
+    return chars > room ? h('p', { class: 'status' }, 'This may be too long for this model. Shorten it, or pick another.') : null;
   };
 
   const screens = {
@@ -125,7 +125,7 @@ export function createSetup(app, { message } = {}) {
       };
       return ['Your character',
         field('Name', name),
-        field('Body', bind(area(3), 'body'), 'Age, size, strength, injuries. The dice use this.'),
+        field('Body', bind(area(3), 'body'), 'Age, size, strength, injuries. This changes your chances.'),
         field('Skills', bind(area(3), 'skills'), 'What they are good at, and what they are not.'),
         field('Habits', bind(area(2), 'habits'), 'Anything other people might notice.'),
         problem,
@@ -137,7 +137,7 @@ export function createSetup(app, { message } = {}) {
       h('div', { class: 'pinned' }, button('Next', next, 'filled wide'))],
     style: () => ['Style',
       field('Style and tone', bind(area(4), 'style'), 'For example: plain and dry, or slow and gothic.'),
-      field('Keep out', bind(area(3), 'keepOut'), 'Anything you do not want in the story.'),
+      field('Things to avoid', bind(area(3), 'keepOut'), 'Anything you do not want in the story.'),
       long(),
       h('div', { class: 'pinned' }, button('Begin', start, 'filled wide'))],
   };
@@ -152,12 +152,14 @@ export function createSetup(app, { message } = {}) {
         at > 0 ? button('Back', () => go(steps[at - 1]), 'quiet') : h('span'),
         h('span', { class: 'hint' }, `Step ${at + 1} of ${steps.length}`),
         hasStories ? button('Stories', () => showStories(), 'quiet') : h('span')),
-      app.demo && h('p', { class: 'demo-note' }, 'Scripted demo. The replies were written in advance and no AI is used. It is set up for Ilse, so other characters will still meet her story. ', h('a', { href: './' }, 'Leave the demo')),
+      app.demo && h('p', { class: 'demo-note' }, 'Scripted demo. The replies were written in advance and no AI is used. It was written for Ilse, so leave her as she is. ', h('a', { href: './' }, 'Leave the demo')),
       h('main', { class: 'scroll' }, message && h('p', { class: 'status' }, message), heading, ...body.filter(Boolean), warning)));
     message = null;
+    app.back.set('setup', at > 0 ? () => go(steps[at - 1]) : null);
     heading.focus();
   }
   function showStories() {
+    app.back.set('setup', draw);
     app.show(h('div', { class: 'screen setup' },
       h('header', { class: 'bar' }, button('Back', draw, 'quiet'), h('span'), h('span')),
       h('main', { class: 'scroll' }, h('h1', {}, 'Stories'), storiesList(app))));

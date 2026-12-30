@@ -31,7 +31,7 @@ export function storiesList(app, currentId) {
       return h('li', { class: 'asking' }, h('p', {}, `Delete “${title}” for good? This can't be undone.`), h('div', { class: 'two' }, no,
         button('Delete', () => {
           asking = null;
-          if (s.id === currentId) { app.play?.close(); app.store.deleteStory(s.id); app.setup(); return; }
+          if (s.id === currentId) { app.abandon(s.id); return; }
           app.store.deleteStory(s.id);
           draw();
         }, 'danger')));
@@ -48,10 +48,11 @@ export function storiesList(app, currentId) {
 export function openMenu(app, engine, { host, behind, back, start = 'menu' }) {
   const { story } = engine;
   const box = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true' });
-  const close = () => { box.remove(); behind.forEach((x) => { x.inert = false; }); back(); };
+  const close = () => { app.back.set('menu', null); box.remove(); behind.forEach((x) => { x.inert = false; }); back(); };
   const show = (title, body, to) => {
     const heading = h('h1', { tabindex: '-1' }, title);
     box.setAttribute('aria-label', title);
+    app.back.set('menu', to || close);
     box.replaceChildren(h('header', { class: 'bar' }, button(to ? 'Back' : 'Close', to || close, 'quiet'), h('span'), h('span')),
       h('main', { class: 'scroll' }, heading, ...[body].flat()));
     heading.focus();

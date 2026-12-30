@@ -91,7 +91,7 @@ export async function run() {
   h.className = out.failed ? 'bad' : 'good';
   if (knownMisses.length) {
     const p = document.createElement('p');
-    p.textContent = `Known misses (sentences the PC check does not catch): ${knownMisses.join(' | ')}`;
+    p.textContent = `Known misses (sentences the patterns alone would miss, so the Checker has to catch them): ${knownMisses.join(' | ')}`;
     document.getElementById('note').after(p);
   }
   window.__testResults = out;
