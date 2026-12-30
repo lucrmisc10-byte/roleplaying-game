@@ -1,0 +1,71 @@
+// Starts the game and moves between setup and play.
+import { DEMO_MODEL, demoFetch } from '../demo.js';
+import { createEngine, HOLD_MS } from '../engine.js';
+import { createClient } from '../openrouter.js';
+import { newStory } from '../state.js';
+import { createStore } from '../storage.js';
+import { createPlay } from './play.js';
+import { createSetup } from './setup.js';
+
+const nowhere = { length: 0, key: () => null, getItem: () => null, removeItem() {}, setItem() { throw new Error('no storage'); } };
+
+export function createApp({ root, storage, demo = false, fetch, sleep, roll, holdMs = HOLD_MS, demoDelay, spinMs }) {
+  const store = createStore(storage || nowhere, demo ? 'rpg.demo.' : 'rpg.');
+  let key = demo ? 'demo' : store.key();
+  const client = createClient({ getKey: () => key, fetch: demo && !fetch ? demoFetch(demoDelay) : fetch, sleep });
+  let play = null;
+
+  const app = {
+    root, store, demo, client, spinMs,
+    get hasKey() { return !!key; },
+    get remembersKey() { return !!store.key(); },
+    /** Hold the key in memory, and on the phone only if the player asked for that. */
+    setKey(value, remember) {
+      key = value;
+      return store.saveKey(remember ? value : null);
+    },
+    /** Try a key without keeping it. */
+    tryKey: (value) => createClient({ getKey: () => value, fetch, sleep }).checkKey(),
+    show(node) { root.replaceChildren(node); },
+    size(n) {
+      if (n) store.saveSize(n);
+      const s = n || store.size();
+      root.style.setProperty('--story-size', `${s / 16}rem`);
+      return s;
+    },
+    setup(message) {
+      play?.close();
+      play = null;
+      store.setCurrent(null);
+      createSetup(app, { message });
+    },
+    begin(setup, model) {
+      const id = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const story = store.saveStory(newStory({ id, setup, model: demo ? DEMO_MODEL : model, now: Date.now() }));
+      navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saves by itself
+      app.open(story);
+    },
+    open(story) {
+      play?.close();
+      store.setCurrent(story.id);
+      const engine = createEngine({ story, store, client, roll, holdMs, onChange: () => play?.render() });
+      play = createPlay(app, engine);
+      play.render();
+      if (story.turn) engine.run();
+    },
+    openId(id) {
+      const s = store.loadStory(id);
+      if (s) app.open(s);
+      return !!s;
+    },
+    start() {
+      app.size();
+      const id = store.current();
+      if (id && app.openId(id)) return;
+      app.setup(id ? "The last story couldn't be opened. It has been left as it is, under Stories." : null);
+    },
+    close() { play?.close(); play = null; root.replaceChildren(); },
+    get play() { return play; },
+  };
+  return app;
+}

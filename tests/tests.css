@@ -1,0 +1,8 @@
+body { padding: 1rem; max-width: 60rem; margin: auto; overscroll-behavior: auto; }
+#summary.good { color: #1d5b33; }
+#summary.bad { color: #8A2B2B; }
+#results h2 { font-size: 1.05rem; margin: 1rem 0 0.25rem; }
+#results li { padding: 0.15rem 0; }
+#results .fail { color: #8A2B2B; font-weight: 600; white-space: pre-wrap; }
+#stage { position: fixed; left: 0; bottom: 0; width: 360px; height: 640px; opacity: 0.01; pointer-events: none; }
+#stage > div { height: 100%; }
