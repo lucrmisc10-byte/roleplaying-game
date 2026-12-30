@@ -5,7 +5,7 @@ A single-player, LLM-driven roleplaying game that uses the player's own OpenRout
 - [docs/vision.md](docs/vision.md): what we are building. Read it before designing or building anything.
 - [docs/decisions.md](docs/decisions.md): what has been settled. Don't reopen these unless the owner does.
 
-**Status:** building the first version. It is a static web page in plain HTML, CSS and JavaScript with no build step, because nothing else needs installing to run or host it.
+**Status:** first playable version, in `app/`. How it works is in [docs/design.md](docs/design.md). It is a static web page in plain HTML, CSS and JavaScript with no build step and no dependencies. Serve it with `tools/serve.ps1`; tests run in the browser at `/tests/`, and `/?demo` plays without a key.
 
 ## Rules
 
