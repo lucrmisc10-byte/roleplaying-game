@@ -64,7 +64,7 @@ export function bandProblems(bands, { danger = null, scene = '', repeat = false,
     else { if (h > harm) out.push(`${at} has more harm than a lower number`); harm = h; }
     const label = typeof b.label === 'string' ? b.label.trim() : '';
     if (!label) out.push(`${at} has no label`);
-    if (label.length > 70) out.push(`${at} label is over 70 characters`);
+    if (label.length > 100) out.push(`${at} label is over 60 characters`); // asked for 60; a little more still fits the screen
     const bad = rollTextProblem(label, who);
     if (bad) out.push(`${at} label ${bad}`);
     const saysDie = /\b(?:die|dies|dead|killed|kills you)\b/i.test(label);

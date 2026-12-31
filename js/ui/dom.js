@@ -29,7 +29,7 @@ export function trapFocus(box, onEscape) {
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); onEscape?.(); return; }
     if (e.key !== 'Tab') return;
-    const all = [...box.querySelectorAll('button, a[href], input, textarea, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent !== null);
+    const all = [...box.querySelectorAll('button, summary, a[href], input, textarea, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent !== null);
     if (!all.length) return;
     const first = all[0];
     const last = all.at(-1);

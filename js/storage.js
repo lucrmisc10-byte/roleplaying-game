@@ -1,5 +1,6 @@
 // Everything kept on this phone. The demo and the real game use separate names, so they never mix.
 import { GameError } from './errors.js';
+import { upgrade } from './state.js';
 
 export function createStore(storage, prefix = 'rpg.') {
   const at = (name) => prefix + name;
@@ -31,8 +32,7 @@ export function createStore(storage, prefix = 'rpg.') {
       return next;
     },
     loadStory(id) {
-      const s = json(`story.${id}`);
-      return s && s.v === 1 && Array.isArray(s.log) && Array.isArray(s.thoughts) ? s : null;
+      try { return upgrade(json(`story.${id}`)); } catch { return null; } // null leaves the save as it is, listed as unreadable
     },
     stories() {
       const out = [];
@@ -60,6 +60,8 @@ export function createStore(storage, prefix = 'rpg.') {
     saveSetup: (s) => tryWrite('setup', s && JSON.stringify(s)),
     size: () => Number(read('size')) || 18,
     saveSize: (n) => tryWrite('size', String(n)),
+    look: () => (read('look') === 'day' ? 'day' : 'night'),
+    saveLook: (l) => tryWrite('look', l),
     // Only used when the player ticks "Remember on this phone".
     key: () => read('key') || '',
     saveKey: (k) => tryWrite('key', k),

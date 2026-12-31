@@ -34,6 +34,15 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       root.style.setProperty('--story-size', `${s / 16}rem`);
       return s;
     },
+    /** Night, or day for those who want it. */
+    look(l) {
+      if (l) store.saveLook(l);
+      const now = l || store.look();
+      const page = document.documentElement;
+      page.dataset.look = now;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(page).getPropertyValue('--bg').trim() || '#1C1713');
+      return now;
+    },
     /** Close whatever is on screen now. */
     leave() {
       play?.close();
@@ -51,9 +60,9 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       store.setCurrent(null);
       createSetup(app, { message });
     },
-    begin(setup, model) {
+    begin(setup, model, { helper = null, behind = null } = {}) {
       const id = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
-      const story = store.saveStory(newStory({ id, setup, model: demo ? DEMO_MODEL : model, now: Date.now() }));
+      const story = store.saveStory(newStory({ id, setup, model: demo ? DEMO_MODEL : model, helper: demo ? null : helper, behind, now: Date.now() }));
       navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saves by itself
       app.open(story);
     },
@@ -63,7 +72,7 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
       const engine = createEngine({ story, store, client, roll, holdMs, onChange: () => play?.render() });
       play = createPlay(app, engine);
       play.render();
-      if (story.turn) engine.run();
+      if (story.turn) engine.run(); else engine.tend(); // a plan or a note that was under way when the story was left is asked for again
     },
     openId(id) {
       const s = store.loadStory(id);
@@ -72,6 +81,7 @@ export function createApp({ root, storage, demo = false, fetch, sleep, roll, hol
     },
     start() {
       app.size();
+      app.look();
       const id = store.current();
       if (id && app.openId(id)) return;
       app.setup(id ? "The last story couldn't be opened. It has been left as it is, under Stories." : null);
