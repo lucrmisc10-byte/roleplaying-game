@@ -173,9 +173,10 @@ export function sentenceProblem(sentence, { kind = 'narrator', pcName = '', npcN
 // ---- The blunt tier: near-certain breaks only ----
 
 // Always a choice, a thought or speech, even in the result of a roll.
-const HARD = alt(`decide realise realize know think want need hope fear believe wonder remember forget recognise recognize guess suspect intend agree
+const HARD_BASES = `decide realise realize know think want need hope fear believe wonder remember forget recognise recognize guess suspect intend agree
   refuse regret say tell ask answer reply whisper shout mutter murmur apologise apologize thank beg promise explain insist admit confess
-  nod shrug smile frown sigh laugh grin hesitate consider imagine forgive surrender`);
+  nod shrug smile frown sigh laugh grin hesitate consider imagine forgive surrender`;
+const HARD = alt(HARD_BASES);
 const BACK_OFF = `(?:backs?|backed) (?:down|off|away|out)|(?:turns?|turned) (?:away|back)|(?:walks?|walked) (?:away|off)|(?:runs?|ran) (?:away|off)|(?:steps?|stepped) (?:back|away|aside|in|inside|forward)|(?:gives?|gave) (?:up|in)|lets? (?!go${E})`;
 // A choice too, unless a roll has just decided how the attempt ends.
 const MOVES = alt('grab take reach step walk sit kneel follow turn pick pull push cross climb enter lean hurry hand look glance stare watch study search open close');
@@ -185,6 +186,24 @@ const BLUNT = [true, false].map((rolled) => {
   return { next: rx(`^${ADVERBS}${verbs}${E}`), joined: rx(`(?:,|${B}and|${B}then|${B}but)\\s+${ADVERBS}${verbs}${E}`) };
 });
 const HARD_NEXT = rx(`^${ADVERBS}(?:${HARD})${E}`);
+// The body showing a feeling: tears, a laugh, a smile, a blush. Fine if the player typed it, or if something outside causes it.
+const CAUSE = rx(`(?:${B}(?:with|from|in|against|at|under|after)\\s+(?:(?!your${E})\\p{L}+\\s+){0,3}?|^(?:the|a)\\s+(?:\\p{L}+\\s+)?)(?:cold|wind|frost|ice|snow|rain|sleet|smoke|steam|dust|sand|salt|onions?|pepper|heat|fire|stove|oven|sun|sunlight|glare|light|ale|beer|wine|brandy|drink|blow|punch|slap|pain|coughing|fever|tiredness|effort|climb|running|spray|soap|grit|ash|fumes|smell|stench)${E}`);
+const FACE = '(?:mouth|lips?|face|throat|chest|cheeks?|neck|beard|chin|nose)';
+const SHOWS = [
+  { typed: /\b(?:weep|wept|cry|cries|cried|crying|sob\w*|tears?|bawl\w*)\b/i, is: [
+    rx(`${B}your eyes\\s+(?:\\p{L}+ly\\s+)?(?:fills?|filled|wells?|welled|brims?|brimmed|spills?|spilled|overflows?|run over|mist)${E}`),
+    rx(`(?<!${B}(?:his|her|their)\\s+)(?<!['’]s\\s+)${B}(?:a\\s+)?tears?\\s+(?:\\p{L}+ly\\s+)?(?:runs?|rolls?|slides?|falls?|slips?|tracks?|streams?|spills?|comes?|starts?|wells?|stands?|drips?)${E}[^.;]*${B}your\\s+(?:eyes|${FACE})${E}`),
+    rx(`${B}you\\s+(?:\\p{L}+ly\\s+)?(?:weep|wept|sob|sobbed|cry|cried)${E}(?!\\s+out)`),
+    rx(`${B}(?:your throat\\s+(?:tightens?|closes|thickens?)|a lump\\s+(?:rises?|forms?|comes?|sits?|grows?)[^.;]*${B}your throat)${E}`),
+  ] },
+  { typed: /\b(?:laugh\w*|chuckl\w*|giggl\w*|smil\w*|grin\w*|smirk\w*|sob\w*|cry\w*|weep\w*)\b/i, is: [
+    rx(`${B}(?:a|the)\\s+(?:\\p{L}+\\s+)?(?:laugh|chuckle|giggle|sob|whimper|smile|grin)\\s+[^.;]*?(?:${B}(?:escapes?|from|out of)\\s+you${E}|${B}your\\s+${FACE}${E})`),
+    rx(`${B}your\\s+(?:mouth|lips?|chin)\\s+(?:\\p{L}+ly\\s+)?(?:curves?|quirks?|curls?|twitch\\p{L}*|trembles?|quivers?|wobbles?|turns? up)${E}`),
+  ] },
+  { typed: /\b(?:blush\w*|flush\w*|redden\w*)\b/i, is: [rx(`${B}(?:your\\s+(?:cheeks?|face|ears?|neck)\\s+(?:\\p{L}+ly\\s+)?(?:flush(?:es)?|reddens?|blush(?:es)?|colou?rs?|(?:goes|go|turns?|grows?)\\s+(?:red|pink|hot|crimson))|a (?:blush|flush)\\s+[^.;]*${B}your\\s+${FACE})${E}`)] },
+  { typed: /\b(?:shak\w*|trembl\w*|shiver\w*|shudder\w*)\b/i, is: [rx(`${B}your?${E}[^.;]*${B}(?:shak|trembl|shiver|shudder)\\p{L}*\\s+(?:with|from|in)\\s+(?:\\p{L}+\\s+)?${EMOTION}${E}`)] },
+];
+const showsFeeling = (s, typed) => !CAUSE.test(s) && SHOWS.some((x) => !x.typed.test(typed) && x.is.some((r) => r.test(s)));
 const COORDINATE = new Set(['and', 'then', 'but', 'so']);
 const MOOD = '(?:afraid|scared|frightened|terrified|angry|furious|sad|happy|glad|relieved|ashamed|guilty|nervous|anxious|worried|jealous|lonely|proud|embarrassed|humiliated|excited|curious|confused|disgusted|grateful|determined|upset)';
 const YOU_MOOD = rx(`${B}you(?:['’]re|\\s+(?:are|were|feel|feels|felt|is|was|become|becomes|grow|grows))\\s+(?:(?:\\p{L}+ly|so|too|very|more|a little|a bit)\\s+)*${MOOD}${E}`);
@@ -197,14 +216,20 @@ const LIAR = rx(`${B}(?:[Ss]he|[Hh]e|[Tt]hey|\\p{Lu}\\p{L}+)(?:['’](?:s|re)|\\
 const WHAT_NOW = rx(`${B}what (?:do|will|would) you (?:do|say)${E}`);
 const WRITTEN = rx(`${B}(?:signs?|reads?|written|writing|letters?|labels?|notes?|chalk\\p{L}*|painted|carved|poster|board)${E}`);
 
-/** The blunt tier. Labels and reasons beside the dice use it with openRoll set. */
-export function bluntProblem(sentence, { kind = 'narrator', pcName = '', npcNames = [], openRoll = false } = {}) {
-  const s = asYou(sentence, pcName, npcNames);
+/**
+ * The blunt tier. Labels and reasons beside the dice use it with openRoll set.
+ * `history` is the player's own text about the PC. The first page may retell it, so a past step is let through there,
+ * and so is a past verb the player used; the Checker compares the rest.
+ */
+/** "You are Josie Tarrant, known to the trade as Jack" says who somebody is, not what they do. */
+const KNOWN_AS = /,\s+(?:(?:also|better|once|still)\s+)?(?:known|called|named|born)\s+(?=(?:to|as|in|on|by|for|at)\b)/giu;
+export function bluntProblem(sentence, { kind = 'narrator', pcName = '', npcNames = [], openRoll = false, history = null, deed = null, shown = '' } = {}) {
+  const s = asYou(sentence, pcName, npcNames).replace(KNOWN_AS, ' ');
   if (/^["“«„]/.test(s) && !WRITTEN.test(s)) return 'pc_words';
   if (LIAR.test(s) || FEELS_WRONG.test(s)) return 'judges';
-  if (YOU_MOOD.test(s) || (SEIZED.test(s) && (kind === 'body' || HAS_PC.test(s)))) return 'pc_feeling';
+  if (YOU_MOOD.test(s) || (SEIZED.test(s) && (kind === 'body' || HAS_PC.test(s))) || showsFeeling(s, `${deed || ''} ${history || ''}`)) return 'pc_feeling';
   if (OWN_MIND.test(s) || (NO_THOUGHT.test(s) && HAS_PC.test(s))) return 'pc_thought';
-  if (WHAT_NOW.test(s) || (!openRoll && HAND_ACTS.test(s))) return 'pc_action';
+  if (WHAT_NOW.test(s) || (!openRoll && (deed === null || STILL.test(deed)) && HAND_ACTS.test(s))) return 'pc_action';
   const { next, joined } = BLUNT[openRoll ? 0 : 1];
   for (const m of s.matchAll(YOU)) {
     if (m[2]) continue;
@@ -212,7 +237,86 @@ export function bluntProblem(sentence, { kind = 'narrator', pcName = '', npcName
     const word = prev ? prev[1].toLowerCase() : '';
     const clause = !prev || /[,;:—–-]/.test(prev[2]) || COORDINATE.has(word);
     const rest = s.slice(m.index + m[0].length).trimStart().replace(/^,[^,]*,\s*/, '');
+    if (history !== null && isHistory(rest, history)) continue;
+    if (deed !== null && !STILL.test(deed)) {
+      if ((clause || STARTS.has(word)) && beyond(rest, deed, openRoll, shown)) return 'pc_action';
+      continue;
+    }
     if (clause ? next.test(rest) || (/^\p{L}/u.test(rest) && !PREP.has(/^\p{L}+/u.exec(rest)[0].toLowerCase()) && joined.test(rest)) : STARTS.has(word) && HARD_NEXT.test(rest)) return 'pc_action';
+  }
+  return null;
+}
+
+// Playing out what was typed: moving, reaching and pushing are part of nearly any action, and the Checker judges how far they go.
+// These are things of their own, so they need to have been typed.
+const OF_ITS_OWN = words(`${HARD_BASES} give hand pay offer accept sign kiss hug kill stab shoot strike hit punch kick steal pocket drink eat swallow
+  kneel bow salute wave follow leave return buy sell throw sleep sit wake choose try search greet wink wait hide flee`);
+// Someone who only waits or looks has no movement to play out, so the usual rule holds.
+const STILL = /^\s*(?:i\s+)?(?:just\s+|only\s+|keep\s+)?(?:wait|listen|stay|rest|do nothing|say nothing|nothing|think|sleep)(?:ing|s)?\b/i;
+const BASE_OF = new Map(OF_ITS_OWN.flatMap((b) => forms(b).map((f) => [f, b])));
+const ROLLED_WORDS = new Set(words(RESULT_BASES).flatMap(forms));
+const VERBS_AFTER = rx(`(?:^|,|${B}and|${B}then|${B}but)\\s*${ADVERBS}(\\p{L}+)`, 'giu');
+// Someone who typed that they get up or out may have to kick a blanket off their legs to do it. Kicking anybody is still a thing of its own.
+const GETS_FREE = /\b(?:get|stand|climb|crawl|wriggle|struggle|roll|break|come)\b[^.,;"“]*\b(?:up|out|off|free|loose)\b/i;
+const OFF_ME = rx(`^[^.,;]*?${B}(?:off|from|clear of|free of)\\s+your\\s+(?:\\p{L}+\\s+)?(?:${PARTS}|shins?|ankles?|thighs?|calves|face|chest|back)${E}`);
+function beyond(rest, deed, openRoll, shown = '') {
+  const typed = new Set((`${deed} ${shown}`.toLowerCase().match(/\p{L}+/gu) || []).map((w) => BASE_OF.get(w) || w));
+  const clause = rest.split(/[;:—–]/)[0];
+  const other = /\b(?:who|he|she|they|it|the|a|an|his|her|their|\p{Lu}\p{L}+)\s+(?:\p{L}+\s+)?$/u; // someone else has become the subject
+  return [...clause.matchAll(VERBS_AFTER)].some((m) => {
+    const verb = m[1].toLowerCase();
+    const base = BASE_OF.get(verb);
+    if (!base || typed.has(base) || (openRoll && ROLLED_WORDS.has(verb))) return false;
+    // "You give it one tug", where the events have the tug.
+    const noun = base === 'give' && /^\s+(?:it|them)\s+(?:an?|one|another)\s+(?:\p{L}+\s+)?(\p{L}+)/iu.exec(clause.slice(m.index + m[0].length))?.[1];
+    if (noun && new RegExp(`\\b${noun}\\b`, 'iu').test(shown)) return false;
+    if (['kick', 'throw'].includes(base) && GETS_FREE.test(deed) && OFF_ME.test(clause.slice(m.index + m[0].length))) return false;
+    return m.index === 0 || !other.test(clause.slice(0, m.index + m[0].length - m[1].length));
+  });
+}
+
+const PAST = new Set(words(`${VERB_BASES} promise carry work drive travel`).flatMap((b) => [...forms(b).filter((f) => /ed$/.test(f)), ...(IRREGULAR[b] || '').split(' ')]).filter(Boolean));
+const MOVED = new Set(words('grab take reach step walk sit kneel follow turn pick pull push cross climb enter lean hurry hand look glance stare watch study search open close').flatMap(forms));
+function isHistory(rest, history) {
+  const verb = rx(`^${ADVERBS}(\\p{L}+)`).exec(rest)?.[1].toLowerCase();
+  return !!verb && PAST.has(verb) && (MOVED.has(verb) || rx(`${B}${escape(verb)}${E}`).test(history));
+}
+
+// ---- Speech that is only summarised ----
+
+const TELLS = `(?:${words('says asks tells replies answers explains mentions announces remarks insists admits claims warns promises suggests').join('|')})`;
+const NOT_A_PERSON = `${B}(?:clock|sign|notice|letter|paper|label|map|note|bill|page|book|board|plaque|card|poster|list|ledger|line|hand|writing|ink|inscription|song|singing|echo|verse|chalk|it|nobody|no one|none)\\s+${ADVERBS}$`;
+const SAYS = new RegExp(`${B}${TELLS}${E}`, 'giu');
+const SAYS_NOTHING = /^\s*(?:nothing|(?:something|a thing|things|a word|a few words) (?:about|to|in|into|over|under|behind|at|that nobody)|from|again|back|in|with (?:an?|the|his|her|their|its)|no more|no word|not a word|(?:the|a) (?:door|knock|bell|time)|grace)\b/i;
+const OTHER_TELLING = rx(`${B}(?:calls (?:him|her|them)sel(?:f|ves)|introduces (?:him|her|them)sel(?:f|ves)|gives (?:his|her|their|a) name|names (?:his|her|their|a) price|(?:is|are) (?:asking|telling|saying|explaining)|(?:said|told|asked) (?:you|him|her|them|that|if|whether))${E}`);
+/** Someone in the story speaks, but their words aren't given. */
+export function reportedSpeech(text) {
+  if (OTHER_TELLING.test(text)) return true;
+  return [...text.matchAll(SAYS)].some((m) => !new RegExp(NOT_A_PERSON, 'iu').test(text.slice(0, m.index)) && !SAYS_NOTHING.test(text.slice(m.index + m[0].length)));
+}
+
+// ---- The Keeper's notes ----
+
+const MINDS = alt(`decide realise realize know think want hope fear believe wonder notice guess suspect sense trust doubt love hate regret intend
+  imagine consider feel enjoy worry understand recognise recognize remember forget`);
+const MIND_NEXT = rx(`^${ADVERBS}(?:${MINDS})${E}`);
+const MIND_JOINED = rx(`(?:,|${B}and|${B}then|${B}but)\\s+${ADVERBS}(?:${MINDS})${E}`);
+const THEIR_QUESTION = /\b(?:asks?|asked|asking)\b[^.;!?]*\b(?:what|whether|if|how|who|where|why|which|when)\s*$/i;
+/**
+ * For notes about what has happened. The PC did what was typed, so doing and saying are fine here.
+ * Thoughts, feelings and verdicts are not.
+ */
+export function recapProblem(sentence, { pcName = '', npcNames = [] } = {}) {
+  const s = asYou(sentence, pcName, npcNames);
+  if (LIAR.test(s) || FEELS_WRONG.test(s)) return 'judges for the player';
+  if (YOU_MOOD.test(s) || (SEIZED.test(s) && HAS_PC.test(s))) return "gives the PC's feelings";
+  if (OWN_MIND.test(s) || (NO_THOUGHT.test(s) && HAS_PC.test(s))) return "gives the PC's thoughts";
+  for (const m of s.matchAll(YOU)) {
+    const word = /([\p{L}'’]+)[^\p{L}'’]*$/u.exec(s.slice(0, m.index))?.[1].toLowerCase() || '';
+    if (PREP.has(word)) continue;
+    if (THEIR_QUESTION.test(s.slice(0, m.index))) continue; // "She asks what you want for it" is her question, not the PC's wish
+    const rest = s.slice(m.index + m[0].length).trimStart();
+    if (MIND_NEXT.test(rest) || MIND_JOINED.test(rest.split(/[;:.]/)[0]) && !/\b(?:who|he|she|they|it)\b/i.test(rest)) return "gives the PC's thoughts";
   }
   return null;
 }

@@ -4,6 +4,25 @@ What the owner has settled, newest first. Only the owner's choices go here; an a
 
 Format: date, decision, the reason, and what was rejected.
 
+## 2026-12-30: Long memory, a growing world and a proper opening
+
+- The gamemaster may not lose what happened earlier. Rereading only the last 12 turns is rejected.
+- The world may not be limited to one place and two people that grow only through cheat mode. Rejected too.
+- The game introduces the setting, or asks the player for the starting point.
+- The owner asked where the memory, setting, characters and lore are, and whether it is all in the back, not shown to the player.
+- The owner found the game and its ready-made stories poor, and pointed to another person's game as an example to look at. We take ideas from it, never its code, prompts or wording.
+
+*The build team's reading, open to change:*
+
+- *Old turns are summed up in chapters that keep promises, debts, names and injuries; nothing is thrown away.*
+- *It does both: a "Where does it start?" step, and a first page that explains the place before anyone speaks.*
+- *Pages are longer (Short, Medium or Rich) and play out what the player typed in detail, without a step, word, thought or feeling beyond it.*
+- *A hidden Director plans events ahead. It plans situations, never outcomes and never the PC's choices, and follows the player when they go another way.*
+- *Everyone present has business of their own, and a failed roll changes the situation.*
+- *A Journal shows what the PC has seen or been told. The Gamemaster's notes show the secrets too, behind a spoiler warning, and the player may change them.*
+- *New buttons: Continue, Something happens, Let time pass, and Rewrite this page. A rewrite keeps the typed words and the die, so it is no way back out of an action or a roll.*
+- *A second, cheaper model can do the small jobs. A dark look for reading at night, with a light one in the menu.*
+
 ## 2026-12-30: Ready-made stories
 
 The game offers prefab worlds and prefab characters: Skyrim, *The Lord of the Rings* and *Harry Potter*, each with one character. The player picks a world and a character separately, so a prefab world works with their own character and the other way round. Rejected: starts that tie the two together.

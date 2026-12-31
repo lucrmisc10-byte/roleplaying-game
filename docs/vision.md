@@ -37,6 +37,13 @@ In the browser, designed for a phone screen first. It also opens on a computer, 
 4. Give an initial backstory and lore.
 5. Set style, tone and similar preferences.
 
+The game introduces the setting, or asks the player for the starting point.
+
+### Memory and world
+
+- What happened earlier is not lost to the gamemaster.
+- The world is more than one place and two people, and grows in normal play.
+
 ### Who does what during play
 
 | Role | Job |
@@ -60,12 +67,14 @@ A complex world, populated by complex characters with complex behaviour, who are
 - Honest people have quirks too, so a high roll on an honest person also shows something real. Otherwise, noticing anything at all would prove the lie.
 - Thoughts shape feelings such as fears, desires and loyalties, never skills. Thinking "I am a great swimmer" does not improve a roll. Personality changes slowly, through repeated thoughts, so one convenient thought just before a roll does nothing.
 - Cheat mode can steer the story, but it does not let the LLM write the PC's words or thoughts.
-- NPCs' hidden thoughts are not shown to the player. They show only through behaviour, slips and consequences.
+- NPCs' hidden thoughts are not shown on the page. They show only through behaviour, slips and consequences. A player who wants to know can open the Gamemaster's notes, which give a spoiler warning first.
+- A page may play out the typed action in detail. That is more of the same action, never a further one.
+- Going on without the PC (Continue, Something happens, Let time pass) is not the LLM acting for the PC: the PC stays with what they were doing.
 - Dice are rolled by app code, not by the LLM, because a language model cannot produce fair random numbers and will drift towards the dramatic result.
 - Rolls use a 20-sided die. The list of results is fixed before the die is rolled and cannot change afterwards.
 - The OpenRouter key stays on the player's device and is sent only to OpenRouter.
 
-## Team ideas, being tried in the first version
+## Team ideas, being tried
 
 The owner has agreed to try these and may drop any of them after playing.
 
@@ -85,7 +94,8 @@ The owner has agreed to try these and may drop any of them after playing.
 
 - **Audience:** the owner has put the game online for anyone. Is it built for other people, or mainly for the owner?
 - **Dice:** what triggers a roll, and which other rolls are secret?
-- **Undo:** can the player ever go back to an earlier point, for example after dying?
-- **Models:** one model for everything, or a separate choice for the GM and the gameplay?
-- **Pacing:** does the world move only when the player does, or can things happen on their own?
-- **GM secrets:** can the player ever look behind the screen, for example after a story ends?
+- **Undo:** can the player ever go back to an earlier point, for example after dying? For now only the newest page can be written again, with the same words and the same die.
+- **Models:** we added an optional second model for the small jobs. Is that wanted?
+- **Pacing:** the world moves when the player takes a turn or taps one of the buttons under More. It never moves in real time. Is that right?
+- **GM secrets:** the Gamemaster's notes can be opened at any time. Is that right, or only after a story ends?
+- **Personality:** thoughts are kept but don't yet affect the body or the dice, although that is decided. When should it be built?

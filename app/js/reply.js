@@ -25,11 +25,16 @@ export function conform(value, schema) {
     if (v === undefined && types.includes('null')) return null;
     const kind = kindOf(v);
     if (!types.includes(kind)) { errors.push(`${path} should be ${types.join(' or ')}`); return null; }
+    if (/\.cause$/.test(path) && s.enum && !s.enum.includes(v)) return 'none'; // a note for the gamemaster only, and not worth a second call
     if (s.enum && !s.enum.includes(v)) { errors.push(`${path} should be one of ${s.enum.join(', ')}`); return null; }
     if (kind === 'array') return v.map((x, i) => walk(x, s.items, `${path}[${i}]`));
     if (kind === 'object') {
       const out = {};
-      for (const k of Object.keys(s.properties)) out[k] = walk(Object.hasOwn(v, k) ? v[k] : undefined, s.properties[k], path === 'answer' ? k : `${path}.${k}`);
+      const some = Object.keys(v).length > 0;
+      for (const k of Object.keys(s.properties)) {
+        const missing = some && s.properties[k].type === 'array' ? [] : undefined; // models like to leave out empty lists
+        out[k] = walk(Object.hasOwn(v, k) ? v[k] : missing, s.properties[k], path === 'answer' ? k : `${path}.${k}`);
+      }
       return out;
     }
     return v;

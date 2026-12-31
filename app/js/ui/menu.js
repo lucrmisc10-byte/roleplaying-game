@@ -1,7 +1,7 @@
 // The menu and everything it opens, in panels over the story.
 import { asText } from '../state.js';
 import { button, h, trapFocus } from './dom.js';
-import { keyForm, modelForm } from './setup.js';
+import { keyForm, lengthChoice, modelForm } from './setup.js';
 
 const when = (t) => (t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -45,27 +45,40 @@ export function storiesList(app, currentId) {
   return list;
 }
 
-export function openMenu(app, engine, { host, behind, back, start = 'menu' }) {
-  const { story } = engine;
+/** A panel over the story. `show` fills it; `to` is where its back button leads, or nothing to close it. */
+export function createPanel(app, { host, behind, back }) {
   const box = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true' });
   const close = () => { app.back.set('menu', null); box.remove(); behind.forEach((x) => { x.inert = false; }); back(); };
-  const show = (title, body, to) => {
+  const show = (title, body, to, { focus = true } = {}) => {
     const heading = h('h1', { tabindex: '-1' }, title);
     box.setAttribute('aria-label', title);
     app.back.set('menu', to || close);
     box.replaceChildren(h('header', { class: 'bar' }, button(to ? 'Back' : 'Close', to || close, 'quiet'), h('span'), h('span')),
       h('main', { class: 'scroll' }, heading, ...[body].flat()));
-    heading.focus();
+    if (focus) heading.focus();
   };
+  behind.forEach((x) => { x.inert = true; });
+  host.append(box);
+  trapFocus(box, () => close());
+  return { box, show, close };
+}
+
+export function openMenu(app, engine, { host, behind, back, start = 'menu' }) {
+  const { story } = engine;
+  const { show, close } = createPanel(app, { host, behind, back });
   const row = (label, act) => h('li', {}, button(label, act, 'row'));
 
   function menu() {
     show('Menu', [h('ul', { class: 'menu' },
       row('Thoughts', thoughts),
+      engine.story.world && row("Gamemaster's notes", () => { close(); app.openNotes('menu'); }),
+      row('How much is written', length),
+      row('Look', look),
       row('Stories', () => show('Stories', storiesList(app, story.id), menu)),
       row('New story', () => app.setup()),
       !app.demo && row('Change key', () => key(menu)),
       !app.demo && row('Change model', () => model(menu)),
+      !app.demo && row('Helper model', () => helper(menu)),
       row('Text size', size),
       row('Download story as text', () => download(engine.story)),
       app.demo && h('li', {}, h('a', { class: 'row', href: './' }, 'Leave the demo'))),
@@ -76,6 +89,17 @@ export function openMenu(app, engine, { host, behind, back, start = 'menu' }) {
     show('Thoughts', list.length
       ? [h('p', { class: 'hint' }, 'Nobody in the story knows these.'), h('ol', { class: 'thoughts' }, list.map((t) => h('li', {}, t.text)))]
       : h('p', {}, `${story.setup.name} hasn't thought anything yet. Use Think it, and it will be kept here.`), menu);
+  }
+  function length() {
+    const status = h('p', { class: 'status', role: 'status' });
+    show('How much is written', [lengthChoice(engine.story.edits?.length || engine.story.setup.length, (l) => {
+      status.textContent = engine.edit({ length: l }) ? 'It counts from the next page.' : "This phone couldn't save that.";
+    }), status, app.demo && h('p', { class: 'hint' }, "The demo's pages were written in advance, so they stay as they are.")].filter(Boolean), menu);
+  }
+  function look() {
+    const now = app.look();
+    show('Look', h('div', { class: 'sizes', role: 'group', 'aria-label': 'Look' }, [['night', 'Night'], ['day', 'Day']]
+      .map(([id, label]) => button(label, () => { app.look(id); look(); }, 'outlined', { 'aria-pressed': String(id === now) }))), menu);
   }
   function size() {
     const now = app.size();
@@ -91,9 +115,17 @@ export function openMenu(app, engine, { host, behind, back, start = 'menu' }) {
     resume();
   })], to || close);
 
-  behind.forEach((x) => { x.inert = true; });
-  host.append(box);
-  trapFocus(box, close);
+  const helper = (to) => show('Helper model', [
+    h('p', {}, 'A second model can do the small jobs: judging what you try, checking pages, keeping the journal. A cheap one saves money, and the main model still plays the people and tells the story.'),
+    h('p', { class: 'hint' }, `Now: ${engine.story.helper?.name || 'the same model for everything'}`),
+    engine.story.helper && button('Use the main model for everything', () => { setHelper(null); helper(to); }, 'outlined wide'),
+    modelForm(app, engine.story.helper, (m) => { setHelper(m); resume(); }),
+  ].filter(Boolean), to || close);
+  function setHelper(m) {
+    engine.setModel(m, { helper: true });
+    app.store.saveSetup({ ...(app.store.setup() || {}), helper: m });
+  }
+
   ({ menu, key, model })[start]();
   return close;
 }
